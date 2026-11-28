@@ -10,3 +10,11 @@ docs/
 .cursor/
 *.user
 *.suo
+
+node_modules/
+
+*.log*
+
+.env*
+
+coverage/

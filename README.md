@@ -58,17 +58,18 @@ sections in `InventoryX.Presentation/appsettings.json` are:
 - `Paystack:AcceptLegacyWebhookSignature` (temporary migration setting; disable after the new signature header is observed in both environments)
 - `Paystack:BaseUrl` and `Paystack:CallbackUrl` (`Paystack__CallbackUrl` in the deployment environment): set the latter to the InventoryMS origin plus `/settings/billing`, for example `https://billing.example/settings/billing`. The local default is `http://localhost:5173/settings/billing`; replace it for every deployment. Card checkout rejects a missing or invalid return URL before contacting Paystack.
 - `Billing:EnableCollection` and `Billing:EnableRenewals` (default `false` until the v2 ledger and provider smoke checks pass)
+- `Billing:EnablePurging` (default `false`; enables the retention-gated tenant deletion consumer independently of payment collection)
 - `Billing:EncryptionKey` (32 random bytes encoded as base64, shared securely across API instances; never rotate without re-encrypting stored authorizations)
-- `SendGrid:ApiKey`
+- `SendGridKey` (root configuration key), `SenderEmail`, and `SenderName`
 - `Frontend:AllowedOrigins`
 
 Never commit real credentials.
 
 Keep Paystack test and live keys in separate deployment environments. The billing
-rollout flags are configuration names for the forthcoming v2 collection path;
-the existing v1 billing routes are not controlled by them yet. Do not enable
-live collection until v1 mutations return the documented migration response,
-period-keyed reconciliation is deployed, and the provider smoke checks pass.
+rollout flags guard provider collection and renewals. Verification remains available
+while collection is disabled. Legacy v1 billing writes return the documented `410`
+migration response. Enable collection only after period-keyed reconciliation and the
+merchant smoke matrix pass.
 
 The v1 subscription upgrade, downgrade, cancellation, reactivation, and
 payment-method write routes now return `410 Gone` with
@@ -108,7 +109,35 @@ disabled until Paystack test-mode card/mobile-money smoke, webhook verification,
 email delivery, and duplicate-charge monitoring pass. Legacy v1 billing writes are
 rejected with the documented migration response; v1 reads remain available during
 client migration. Roll back by disabling both flags and preserving the durable
-payment-attempt/inbox ledger for reconciliation.
+payment-attempt/inbox ledger for reconciliation. Keep `Billing:EnablePurging` disabled
+until the staging retention/deletion matrix is verified. The consumer rechecks the
+90-day retention floor, accepted owner warning plus seven days, current cancellation,
+and outstanding payments in the deletion transaction; other businesses and shared
+plan definitions remain intact.
+
+Recovery uses an existing verified card when available, otherwise hosted checkout;
+mobile money requires a new owner-approved prompt. Clients can bind the displayed
+amount/currency using `expectedTotalAmount` and `expectedCurrency`. A changed price
+returns `409` with `code=billing_recovery_quote_changed` before this request prepares
+collection. Reuse the action key for uncertain outcomes; use a new key after a
+confirmed failure or explicit price review. Pending intent status includes the safe
+checkout handoff; terminal responses remove checkout URLs.
+
+Published subscription charges and method-verification amounts use GHS independently
+of the business's inventory currency. Scheduled changes retain their confirmed amount
+for the first renewal. A cycle switch anchors its new cycle at the effective boundary.
+Advance-confirmed renewal extends paid-through coverage; the active plan and cycle
+change when that paid period starts. Cancellation follows the confirmed paid-through
+boundary, including approval received before the due date while cancellation is pending.
+
+Only successful mail-provider responses record outbox delivery or retention-warning
+acceptance. Rejected responses remain retryable and cannot satisfy the purge gate.
+
+Apply the committed inbox/audit redaction and billing concurrency metadata migrations
+with the normal deployment workflow. Legacy provider payload and method-command
+sensitive details are removed while reference digests, actors and timestamps remain.
+Redaction rollback cannot restore discarded private details. Billing row versions are
+application-generated in the existing bytea columns.
 
 ## Validate
 
