@@ -20,7 +20,6 @@ namespace InventoryX.Infrastructure.Services
             if (_subscription is not null) return _subscription;
             _subscription = await context.Subscriptions
                 .Include(s => s.Plan)
-                .Where(s => s.Status != SubscriptionStatus.Cancelled && s.Status != SubscriptionStatus.PurgePending)
                 .OrderByDescending(s => s.CreatedAt)
                 .FirstOrDefaultAsync(cancellationToken);
             return _subscription;
@@ -29,12 +28,9 @@ namespace InventoryX.Infrastructure.Services
         public async Task EnsureWritableAsync(CancellationToken cancellationToken = default)
         {
             var subscription = await GetSubscriptionAsync(cancellationToken);
-            if (subscription?.Status == SubscriptionStatus.PastDue && subscription.GraceExpiresAt is not null && subscription.GraceExpiresAt <= DateTime.UtcNow)
-                subscription.Status = SubscriptionStatus.ReadOnly;
-            if (subscription?.Status == SubscriptionStatus.ReadOnly)
-                throw new PlanLimitException(
-                    "Your subscription is in read-only mode. Renew your plan to resume making changes.",
-                    "Settle the outstanding payment or choose a plan under /billing/plans.");
+            if (subscription is not null && !SubscriptionAccessPolicy.CanPerformPaidMutations(subscription, DateTime.UtcNow))
+                throw new PlanLimitException(SubscriptionAccessPolicy.WriteBlockReason(subscription, DateTime.UtcNow)!,
+                    "The owner can repair billing or export retained data at /settings/billing.");
         }
 
         public async Task EnsureFeatureAsync(PlanFeature feature, CancellationToken cancellationToken = default)

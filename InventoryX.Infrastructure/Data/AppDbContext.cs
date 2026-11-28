@@ -23,6 +23,8 @@ namespace InventoryX.Infrastructure.Data
         /// <summary>Tenant the global query filters scope every tenant-owned set to.</summary>
         public Guid? CurrentTenantId => _tenantContext?.TenantId;
 
+        public void DiscardChanges() => ChangeTracker.Clear();
+
         public DbSet<Tenant> Tenants => Set<Tenant>();
         public DbSet<PlanDefinition> PlanDefinitions => Set<PlanDefinition>();
         public DbSet<Subscription> Subscriptions => Set<Subscription>();
@@ -291,11 +293,16 @@ namespace InventoryX.Infrastructure.Data
                 if (entityType.FindProperty("RowVersion") is null)
                     continue;
 
-                builder.Entity(entityType.ClrType)
+                var version = builder.Entity(entityType.ClrType)
                     .Property("RowVersion")
                     .HasColumnType("bytea")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAddOrUpdate();
+                    .IsConcurrencyToken();
+                if (entityType.ClrType == typeof(Subscription) || entityType.ClrType == typeof(BillingPeriod)
+                    || entityType.ClrType == typeof(PaymentIntent) || entityType.ClrType == typeof(PaymentAttempt)
+                    || entityType.ClrType == typeof(PaymentMethod) || entityType.ClrType == typeof(ScheduledSubscriptionChange))
+                    version.ValueGeneratedNever();
+                else
+                    version.ValueGeneratedOnAddOrUpdate();
             }
         }
 

@@ -6,6 +6,7 @@ namespace InventoryX.Infrastructure.Services;
 public static class BillingMetrics
 {
     public static readonly Meter Meter = new("InventoryX.Billing", "1.0");
+    public static readonly Counter<long> TenantsPurged = Meter.CreateCounter<long>("billing.retention.purged");
     public static readonly Counter<long> RenewalAttempts = Meter.CreateCounter<long>("billing.renewal.attempts");
     public static readonly Counter<long> RenewalFailures = Meter.CreateCounter<long>("billing.renewal.failures");
     public static readonly Counter<long> GraceLocks = Meter.CreateCounter<long>("billing.grace.locks");

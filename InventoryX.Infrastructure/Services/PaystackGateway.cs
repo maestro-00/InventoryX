@@ -9,13 +9,14 @@ using Microsoft.Extensions.Options;
 
 namespace InventoryX.Infrastructure.Services;
 
-public sealed class PaystackGateway(HttpClient httpClient, IOptions<PaystackOptions> options) : IPaymentGateway
+public sealed class PaystackGateway(HttpClient httpClient, IOptions<PaystackOptions> options, IOptions<BillingRolloutOptions>? rollout = null) : IPaymentGateway
 {
     private readonly PaystackOptions _options = options.Value;
 
     public async Task<PaymentInitializationResult> InitializeAuthorizationAsync(
         PaymentInitializationRequest request, CancellationToken cancellationToken = default)
     {
+        (rollout?.Value ?? new BillingRolloutOptions()).EnsureCollectionEnabled();
         var channel = NormalizeChannel(request.Channel);
         var response = await SendAsync(HttpMethod.Post, "transaction/initialize", new
         {
@@ -35,6 +36,7 @@ public sealed class PaystackGateway(HttpClient httpClient, IOptions<PaystackOpti
 
     public async Task<PaymentChargeResult> ChargeAsync(PaymentChargeRequest request, CancellationToken cancellationToken = default)
     {
+        (rollout?.Value ?? new BillingRolloutOptions()).EnsureCollectionEnabled();
         JsonElement response;
         if (!string.IsNullOrWhiteSpace(request.AuthorizationCode))
         {
@@ -112,11 +114,11 @@ public sealed class PaystackGateway(HttpClient httpClient, IOptions<PaystackOpti
         using var response = await httpClient.SendAsync(message, cancellationToken);
         var payload = await response.Content.ReadAsStringAsync(cancellationToken);
         if (!response.IsSuccessStatusCode)
-            throw new CustomException($"Paystack request failed ({(int)response.StatusCode}): {payload}", 502);
+            throw new CustomException($"Paystack could not complete the request ({(int)response.StatusCode}). Check payment status before retrying, or contact support.", 502);
         using var document = JsonDocument.Parse(payload);
         var root = document.RootElement.Clone();
         if (!root.TryGetProperty("status", out var status) || !status.GetBoolean())
-            throw new CustomException(root.TryGetProperty("message", out var detail) ? detail.GetString() ?? "Paystack request failed." : "Paystack request failed.", 502);
+            throw new CustomException("Paystack could not confirm the payment request. Check payment status before retrying, or contact support.", 502);
         return root;
     }
 

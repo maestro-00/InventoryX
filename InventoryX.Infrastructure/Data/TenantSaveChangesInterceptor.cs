@@ -34,7 +34,8 @@ namespace InventoryX.Infrastructure.Data
             var currentTenant = tenantContext.TenantId;
             var currentUser = tenantContext.UserId;
 
-            foreach (var entry in context.ChangeTracker.Entries())
+            var billingAudits = new List<AuditLogEntry>();
+            foreach (var entry in context.ChangeTracker.Entries().ToList())
             {
                 if (entry.Entity is PaymentMethod method && entry.State is EntityState.Added or EntityState.Modified)
                 {
@@ -45,6 +46,15 @@ namespace InventoryX.Infrastructure.Data
                 }
                 if (entry.Entity is AuditLogEntry && entry.State is EntityState.Modified or EntityState.Deleted)
                     throw new InvalidOperationException("AuditLogEntry is append-only; entries cannot be modified or deleted.");
+
+                if (entry.Entity is Subscription or BillingPeriod or PaymentIntent or PaymentAttempt
+                    or PaymentMethod or ScheduledSubscriptionChange
+                    && entry.State is EntityState.Added or EntityState.Modified)
+                {
+                    entry.Property(nameof(GlobalModel.RowVersion)).CurrentValue = Guid.NewGuid().ToByteArray();
+                    if (entry.State == EntityState.Modified)
+                        entry.Property(nameof(GlobalModel.RowVersion)).IsModified = true;
+                }
 
                 if (entry.Entity is GlobalModel global)
                 {
@@ -79,7 +89,21 @@ namespace InventoryX.Infrastructure.Data
                             break;
                     }
                 }
+                if (entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted
+                    && entry.Entity is GlobalModel billingEntity
+                    && BillingAuditSnapshot.Capture(entry) is { } snapshot
+                    && (entry.State != EntityState.Modified || entry.Entity is Tenant || snapshot.Before != snapshot.After))
+                    billingAudits.Add(new AuditLogEntry
+                    {
+                        TenantId = billingEntity is BaseModel owned ? owned.TenantId : billingEntity.Id,
+                        Actor = currentUser ?? "system",
+                        Action = $"billing.{entry.Metadata.ClrType.Name}.{entry.State.ToString().ToLowerInvariant()}",
+                        EntityType = entry.Metadata.ClrType.Name, EntityId = billingEntity.Id.ToString(),
+                        BeforeJson = snapshot.Before, AfterJson = snapshot.After, OccurredAt = now,
+                        CreatedAt = now, CreatedBy = currentUser,
+                    });
             }
+            context.Set<AuditLogEntry>().AddRange(billingAudits);
         }
     }
 }

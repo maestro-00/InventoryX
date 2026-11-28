@@ -113,7 +113,10 @@ public sealed class PaystackWebhookProcessor(
             TenantId = attempt?.TenantId,
             ProviderEventId = eventId,
             PayloadHash = payloadHash,
-            Payload = payload,
+            // Reconciliation uses provider verification and the safe columns below.
+            // Keep a digest of the signed bytes, never their reusable authorization or customer fields.
+            Payload = JsonSerializer.Serialize(new { @event = eventType,
+                data = new { id = GetOptionalIdentifier(data, "id"), reference } }),
             Reference = reference,
             EventType = eventType,
             ReceivedAt = DateTime.UtcNow,
@@ -132,70 +135,146 @@ public sealed class PaystackWebhookProcessor(
             .Where(item => item.Status == PaystackEventStatus.Received && item.Reference != null &&
                 context.PaymentAttempts.IgnoreQueryFilters().Any(attempt => attempt.Reference == item.Reference))
             .OrderBy(item => item.ReceivedAt).Take(50).ToListAsync(cancellationToken);
-        foreach (var inbox in pending)
+        foreach (var pendingInbox in pending)
         {
-            if (string.IsNullOrWhiteSpace(inbox.Reference)) continue;
-            var attempt = await context.PaymentAttempts.IgnoreQueryFilters()
-                .SingleOrDefaultAsync(item => item.Reference == inbox.Reference, cancellationToken);
-            if (attempt is null) continue;
-            inbox.TenantId = attempt.TenantId;
-            tenantContext.TenantId = attempt.TenantId;
-            if (inbox.EventType is not ("charge.success" or "charge.failed"))
+            try { await ReconcileInboxItemAsync(pendingInbox.Id, pendingInbox.TenantId, cancellationToken); }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+            catch (Exception error)
             {
+                // Settlement may have rolled back while leaving modified tracked entities. Never save those mutations.
+                context.ChangeTracker.Clear();
+                var retry = await context.PaystackEventInbox.IgnoreQueryFilters().SingleOrDefaultAsync(i => i.Id == pendingInbox.Id, cancellationToken);
+                if (retry is null || retry.Status != PaystackEventStatus.Received) continue;
+                tenantContext.TenantId = retry.TenantId;
+                retry.SafeErrorSummary = error is DbUpdateConcurrencyException
+                    ? "Concurrent billing update; verification will be retried."
+                    : "Settlement unavailable; verification will be retried.";
+                await context.SaveChangesAsync(cancellationToken);
+            }
+        }
+        await ReconcileUnconfirmedAttemptsAsync(cancellationToken);
+    }
+
+    private async Task ReconcileInboxItemAsync(Guid inboxId, Guid? pendingTenantId, CancellationToken cancellationToken)
+    {
+        if (gateway is null || tenantContext is null || settlement is null) return;
+        if (tenantContext.TenantId != pendingTenantId) context.ChangeTracker.Clear();
+        var inbox = await context.PaystackEventInbox.IgnoreQueryFilters().SingleOrDefaultAsync(i => i.Id == inboxId, cancellationToken);
+        if (inbox is null || inbox.Status != PaystackEventStatus.Received || string.IsNullOrWhiteSpace(inbox.Reference)) return;
+        var attempt = await context.PaymentAttempts.IgnoreQueryFilters()
+            .SingleOrDefaultAsync(item => item.Reference == inbox.Reference, cancellationToken);
+        if (attempt is null) return;
+        inbox.TenantId = attempt.TenantId;
+        tenantContext.TenantId = attempt.TenantId;
+        var intent = await context.PaymentIntents.SingleAsync(i => i.Id == attempt.PaymentIntentId, cancellationToken);
+        var waived = intent.BillingPeriodId is { } periodId && await context.BillingPeriods.AnyAsync(
+            p => p.Id == periodId && p.Status == BillingPeriodStatus.Waived, cancellationToken);
+        if (intent.Status is PaymentIntentStatus.Cancelled or PaymentIntentStatus.Superseded || waived)
+        {
+            inbox.Status = PaystackEventStatus.Failed;
+            inbox.ProcessedAt = DateTime.UtcNow;
+            inbox.SafeErrorSummary = "Payment intent no longer collectible; review the retained ledger reference.";
+            await context.SaveChangesAsync(cancellationToken);
+            return;
+        }
+        if (inbox.EventType is not ("charge.success" or "charge.failed"))
+        {
+            inbox.Status = PaystackEventStatus.Processed;
+            inbox.ProcessedAt = DateTime.UtcNow;
+            await context.SaveChangesAsync(cancellationToken);
+            return;
+        }
+
+        PaymentVerificationResult verification;
+        try { verification = await gateway.VerifyAsync(attempt.Reference, cancellationToken); }
+        catch
+        {
+            inbox.SafeErrorSummary = "Provider verification unavailable.";
+            await context.SaveChangesAsync(cancellationToken);
+            return;
+        }
+        if (verification.Reference == attempt.Reference &&
+            verification.Amount == attempt.Amount &&
+            string.Equals(verification.Currency, attempt.Currency, StringComparison.OrdinalIgnoreCase))
+        {
+            if (string.Equals(verification.Status, "success", StringComparison.OrdinalIgnoreCase))
+            {
+                await settlement.SettleAsync(attempt.Reference, verification.Amount, verification.Currency,
+                    verification.PaidAt ?? DateTime.UtcNow, cancellationToken, verification.AuthorizationCode,
+                    verification.CardBrand, verification.CardLast4,
+                    verification.CardExpiryMonth, verification.CardExpiryYear);
                 inbox.Status = PaystackEventStatus.Processed;
                 inbox.ProcessedAt = DateTime.UtcNow;
-                await context.SaveChangesAsync(cancellationToken);
-                continue;
             }
+            else if (string.Equals(verification.Status, "failed", StringComparison.OrdinalIgnoreCase))
+            {
+                await BillingPaymentFailure.ApplyAsync(context, attempt, DateTime.UtcNow, cancellationToken);
+                inbox.Status = PaystackEventStatus.Processed;
+                inbox.ProcessedAt = DateTime.UtcNow;
+            }
+            await context.SaveChangesAsync(cancellationToken);
+        }
+        else
+        {
+            BillingMetrics.WebhookMismatches.Add(1);
+            inbox.Status = PaystackEventStatus.Failed;
+            inbox.SafeErrorSummary = "Provider verification mismatch.";
+            await context.SaveChangesAsync(cancellationToken);
+        }
+    }
 
-            PaymentVerificationResult verification;
-            try { verification = await gateway.VerifyAsync(attempt.Reference, cancellationToken); }
+    /// <summary>Polls unresolved attempts even when the provider webhook is delayed or lost.</summary>
+    private async Task ReconcileUnconfirmedAttemptsAsync(CancellationToken cancellationToken)
+    {
+        if (gateway is null || tenantContext is null || settlement is null) return;
+        var before = DateTime.UtcNow.AddSeconds(-30);
+        var ids = await context.PaymentAttempts.IgnoreQueryFilters().AsNoTracking()
+            .Where(a => (a.Status == PaymentAttemptStatus.Created || a.Status == PaymentAttemptStatus.Unknown ||
+                a.Status == PaymentAttemptStatus.AwaitingApproval) && a.InitiatedAt <= before &&
+                (a.UpdatedAt == null || a.UpdatedAt <= before) &&
+                context.PaymentIntents.IgnoreQueryFilters().Any(i => i.Id == a.PaymentIntentId &&
+                    i.Status == PaymentIntentStatus.Pending &&
+                    (i.BillingPeriodId == null || context.BillingPeriods.IgnoreQueryFilters().Any(p =>
+                        p.Id == i.BillingPeriodId && p.Status != BillingPeriodStatus.Waived))) &&
+                !context.PaystackEventInbox.IgnoreQueryFilters().Any(i => i.Reference == a.Reference && i.Status == PaystackEventStatus.Received))
+            .OrderBy(a => a.UpdatedAt ?? a.InitiatedAt).Select(a => a.Id).Take(50).ToListAsync(cancellationToken);
+        foreach (var id in ids)
+        {
+            var attemptTenant = await context.PaymentAttempts.IgnoreQueryFilters().Where(a => a.Id == id)
+                .Select(a => (Guid?)a.TenantId).SingleOrDefaultAsync(cancellationToken);
+            if (attemptTenant is null) continue;
+            if (tenantContext.TenantId != attemptTenant) context.ChangeTracker.Clear();
+            var attempt = await context.PaymentAttempts.IgnoreQueryFilters().SingleOrDefaultAsync(a => a.Id == id, cancellationToken);
+            if (attempt is null) continue;
+            tenantContext.TenantId = attempt.TenantId;
+            // Persist a retry interval without creating a new collection or changing the provider reference.
+            attempt.UpdatedAt = DateTime.UtcNow;
+            try
+            {
+                var verified = await gateway.VerifyAsync(attempt.Reference, cancellationToken);
+                if (verified.Reference == attempt.Reference && verified.Amount == attempt.Amount &&
+                    string.Equals(verified.Currency, attempt.Currency, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (verified.Status.Equals("success", StringComparison.OrdinalIgnoreCase))
+                        await settlement.SettleAsync(attempt.Reference, verified.Amount, verified.Currency,
+                            verified.PaidAt ?? DateTime.UtcNow, cancellationToken, verified.AuthorizationCode,
+                            verified.CardBrand, verified.CardLast4, verified.CardExpiryMonth, verified.CardExpiryYear);
+                    else if (verified.Status.Equals("failed", StringComparison.OrdinalIgnoreCase))
+                        await BillingPaymentFailure.ApplyAsync(context, attempt, DateTime.UtcNow, cancellationToken);
+                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+            catch (DbUpdateConcurrencyException) { context.ChangeTracker.Clear(); continue; }
             catch
             {
-                inbox.SafeErrorSummary = "Provider verification unavailable.";
-                await context.SaveChangesAsync(cancellationToken);
-                continue;
+                // A failed settlement must not leak in-memory financial changes into this retry save.
+                context.ChangeTracker.Clear();
+                var retry = await context.PaymentAttempts.SingleOrDefaultAsync(a => a.Id == id, cancellationToken);
+                if (retry is null) continue;
+                retry.UpdatedAt = DateTime.UtcNow;
+                retry.MarkUnknown();
             }
-            if (verification.Reference == attempt.Reference &&
-                verification.Amount == attempt.Amount &&
-                string.Equals(verification.Currency, attempt.Currency, StringComparison.OrdinalIgnoreCase))
-            {
-                if (string.Equals(verification.Status, "success", StringComparison.OrdinalIgnoreCase))
-                {
-                    await settlement.SettleAsync(attempt.Reference, verification.Amount, verification.Currency,
-                        verification.PaidAt ?? DateTime.UtcNow, cancellationToken, verification.AuthorizationCode,
-                        verification.CardBrand, verification.CardLast4,
-                        verification.CardExpiryMonth, verification.CardExpiryYear);
-                    inbox.Status = PaystackEventStatus.Processed;
-                    inbox.ProcessedAt = DateTime.UtcNow;
-                }
-                else if (string.Equals(verification.Status, "failed", StringComparison.OrdinalIgnoreCase))
-                {
-                    var trackedAttempt = await context.PaymentAttempts.SingleAsync(a => a.Id == attempt.Id, cancellationToken);
-                    var intent = await context.PaymentIntents.SingleAsync(i => i.Id == trackedAttempt.PaymentIntentId, cancellationToken);
-                    if (intent.Status != PaymentIntentStatus.Succeeded)
-                    {
-                        trackedAttempt.MarkFailed(DateTime.UtcNow, "provider_failed");
-                        intent.MarkFailed();
-                        if (trackedAttempt.PaymentMethodId is { } methodId)
-                        {
-                            var pendingMethod = await context.PaymentMethods.SingleAsync(
-                                method => method.Id == methodId, cancellationToken);
-                            pendingMethod.Invalidate();
-                        }
-                    }
-                    inbox.Status = PaystackEventStatus.Processed;
-                    inbox.ProcessedAt = DateTime.UtcNow;
-                }
-                await context.SaveChangesAsync(cancellationToken);
-            }
-            else
-            {
-                BillingMetrics.WebhookMismatches.Add(1);
-                inbox.Status = PaystackEventStatus.Failed;
-                inbox.SafeErrorSummary = "Provider verification mismatch.";
-                await context.SaveChangesAsync(cancellationToken);
-            }
+            await context.SaveChangesAsync(cancellationToken);
         }
     }
 
@@ -219,10 +298,4 @@ public sealed class PaystackWebhookProcessor(
         element.ValueKind == JsonValueKind.Object && element.TryGetProperty(property, out var value) &&
         value.ValueKind is JsonValueKind.String or JsonValueKind.Number ? value.ToString() : null;
 
-    private static string? GetAuthorizationCode(JsonElement data) =>
-        data.ValueKind == JsonValueKind.Object && data.TryGetProperty("authorization", out var authorization)
-            ? GetOptionalString(authorization, "authorization_code") : null;
-
-    private static DateTimeOffset? GetOptionalDate(JsonElement element, string property) =>
-        GetOptionalString(element, property) is { } value && DateTimeOffset.TryParse(value, out var parsed) ? parsed : null;
 }

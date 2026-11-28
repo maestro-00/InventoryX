@@ -141,7 +141,14 @@ public sealed class EmailOutboxProcessor(
             return;
         var subscription = await context.Subscriptions.IgnoreQueryFilters()
             .SingleOrDefaultAsync(item => item.TenantId == message.TenantId, cancellationToken);
-        if (subscription is not null && subscription.RetentionWarningAcceptedAt is null)
+        if (subscription is null || subscription.PurgeAt is null || subscription.RetentionWarningAcceptedAt is not null ||
+            subscription.Status is not (SubscriptionStatus.Cancelled or SubscriptionStatus.PurgePending)) return;
+        var expected = $"billing:retention-warning:{subscription.Id:N}:{DateTime.SpecifyKind(subscription.PurgeAt.Value, DateTimeKind.Utc):O}";
+        if (message.IdempotencyKey != expected && !message.IdempotencyKey.StartsWith(expected + ":", StringComparison.Ordinal)) return;
+        var recipient = EmailOutbox.Deserialize(message).To.Trim();
+        var owners = await context.Users.Where(u => u.TenantId == subscription.TenantId && u.IsOwner)
+            .Select(u => u.Email).ToListAsync(cancellationToken);
+        if (owners.Any(email => string.Equals(email?.Trim(), recipient, StringComparison.OrdinalIgnoreCase)))
             subscription.RetentionWarningAcceptedAt = utcNow;
     }
 
