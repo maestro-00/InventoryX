@@ -30,6 +30,18 @@ public sealed class PaymentIntent : BaseModel
         !attempts.Any(attempt => attempt.Status is PaymentAttemptStatus.Created or
             PaymentAttemptStatus.AwaitingApproval or PaymentAttemptStatus.Unknown or PaymentAttemptStatus.Succeeded);
 
+    public void Supersede()
+    {
+        if (Status != PaymentIntentStatus.Succeeded) Status = PaymentIntentStatus.Superseded;
+    }
+
+    public void RetryAfterConfirmedFailure()
+    {
+        if (Status != PaymentIntentStatus.Failed)
+            throw new InvalidOperationException("Only a definitively failed intent can begin a retry.");
+        Status = PaymentIntentStatus.Pending;
+    }
+
     public void MarkFailed()
     {
         if (Status == PaymentIntentStatus.Pending) Status = PaymentIntentStatus.Failed;
