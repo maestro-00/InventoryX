@@ -1,4 +1,3 @@
-using System.Globalization;
 using InventoryX.Application.Commands.Requests.Billing;
 using InventoryX.Application.Exceptions;
 using InventoryX.Application.Repository;
@@ -21,34 +20,37 @@ public sealed class QuoteBillingCommandHandler(IAppDbContext context, ITenantCon
             ?? throw new NotFoundException("Subscription not found.");
         var plan = await context.PlanDefinitions.SingleOrDefaultAsync(p => p.Id == request.TargetPlanId && p.IsActive,
             cancellationToken) ?? throw new NotFoundException("Published plan not found.");
-        if (plan.Tier is PlanTier.Free or PlanTier.Enterprise)
-            throw new ConflictException("Choose a published self-service paid plan.");
-        if (subscription.Status is SubscriptionStatus.Cancelled or SubscriptionStatus.PurgePending)
-            throw new ConflictException("The subscription must be recovered before purchasing.");
-
         var price = request.BillingCycle == BillingCycle.Annual ? plan.AnnualPrice : plan.MonthlyPrice;
-        if (price <= 0) throw new ConflictException("The selected plan has no published price.");
+        if (price <= 0 && !(plan.Tier == PlanTier.Free && request.Purpose == PaymentIntentPurpose.Downgrade))
+            throw new ConflictException("The selected plan has no published price.");
         var now = DateTime.UtcNow;
+        var prepaid = request.Purpose == PaymentIntentPurpose.Upgrade
+            ? await BillingCoverageReader.PrepaidRenewalAsync(context, subscription, now, cancellationToken) : null;
+        var upgradeEnd = prepaid?.StartAt ?? subscription.CurrentPeriodEnd;
+        var prepaidPlan = prepaid is null ? null : await context.PlanDefinitions.SingleAsync(
+            item => item.Id == prepaid.PlanDefinitionId, cancellationToken);
         var isScheduled = request.Purpose is PaymentIntentPurpose.Downgrade or PaymentIntentPurpose.CycleSwitch;
         var currentPlan = subscription.Plan ?? await context.PlanDefinitions.SingleAsync(p => p.Id == subscription.PlanDefinitionId, cancellationToken);
+        BillingQuotePolicy.Validate(subscription, currentPlan, plan, request.BillingCycle, request.Purpose, now);
         var currentPrice = subscription.BillingCycle == BillingCycle.Annual ? currentPlan.AnnualPrice : currentPlan.MonthlyPrice;
-        var nextRenewal = BillingPeriodService.Boundary(new DateTimeOffset(now), request.BillingCycle, 1).UtcDateTime;
+        var nextRenewal = request.Purpose == PaymentIntentPurpose.Upgrade || isScheduled
+            ? subscription.CurrentPeriodEnd
+            : BillingPeriodService.Boundary(new DateTimeOffset(now), request.BillingCycle, 1).UtcDateTime;
         var effectiveAt = isScheduled ? subscription.CurrentPeriodEnd : now;
-        var remainingRatio = subscription.CurrentPeriodEnd > subscription.CurrentPeriodStart
-            ? Math.Clamp((decimal)(subscription.CurrentPeriodEnd - now).TotalSeconds /
-                (decimal)(subscription.CurrentPeriodEnd - subscription.CurrentPeriodStart).TotalSeconds, 0m, 1m) : 0m;
+        var remainingRatio = upgradeEnd > subscription.CurrentPeriodStart
+            ? Math.Clamp((decimal)(upgradeEnd - now).TotalSeconds /
+                (decimal)(upgradeEnd - subscription.CurrentPeriodStart).TotalSeconds, 0m, 1m) : 0m;
         var prorationCredit = request.Purpose == PaymentIntentPurpose.Upgrade
             ? Math.Max(0m, currentPrice - price) * remainingRatio : 0m;
         var prorationCharge = request.Purpose == PaymentIntentPurpose.Upgrade
             ? Math.Max(0m, price - currentPrice) * remainingRatio : price;
-        var exceeded = new List<string>();
-        if (request.Purpose == PaymentIntentPurpose.Downgrade)
-        {
-            if (plan.MaxProducts is int products && await BillingUsageReader.CurrentAsync(context, UsageMetric.Products, subscription.TenantId, cancellationToken) > products) exceeded.Add("products");
-            if (plan.MaxLocations is int locations && await BillingUsageReader.CurrentAsync(context, UsageMetric.Locations, subscription.TenantId, cancellationToken) > locations) exceeded.Add("locations");
-            if (plan.MaxUsers is int users && await BillingUsageReader.CurrentAsync(context, UsageMetric.Users, subscription.TenantId, cancellationToken) > users) exceeded.Add("users");
-            if (plan.MaxRegisters is int registers && await BillingUsageReader.CurrentAsync(context, UsageMetric.Registers, subscription.TenantId, cancellationToken) > registers) exceeded.Add("registers");
-        }
+        prorationCredit = BillingQuotePolicy.Money(prorationCredit);
+        prorationCharge = BillingQuotePolicy.Money(prorationCharge);
+        if (request.Purpose == PaymentIntentPurpose.Upgrade && prorationCharge <= 0)
+            throw new ConflictException("The remaining upgrade charge is below one pesewa. Request the change after renewal.");
+        var exceeded = request.Purpose == PaymentIntentPurpose.Downgrade
+            ? await BillingQuotePolicy.ExceededLimitsAsync(context, subscription.TenantId, plan, cancellationToken)
+            : [];
         // The catalogue currently has no billing-tax rate. Keep the explicit snapshot at zero
         // until a configured billing tax policy can supply an applicable rate.
         const decimal tax = 0m;
@@ -59,14 +61,15 @@ public sealed class QuoteBillingCommandHandler(IAppDbContext context, ITenantCon
             TargetPlanDefinitionId = plan.Id,
             TargetCycle = request.BillingCycle,
             Purpose = request.Purpose,
-            PriceVersion = PriceVersion(plan, request.BillingCycle),
+            PriceVersion = BillingQuotePolicy.SnapshotVersion(subscription, currentPlan, plan, request.BillingCycle, request.Purpose),
             BaseAmount = prorationCharge,
             TaxAmount = tax,
             TotalAmount = prorationCharge + tax,
             ProrationCredit = prorationCredit,
             EffectiveAt = effectiveAt,
             NextRenewalAt = nextRenewal,
-            NextRenewalTotal = price + tax,
+            NextRenewalTotal = BillingQuotePolicy.Money(prepaidPlan is null ? price + tax :
+                prepaid!.Cycle == BillingCycle.Annual ? prepaidPlan.AnnualPrice : prepaidPlan.MonthlyPrice),
             ExpiresAt = now.AddMinutes(15),
             ExceededLimits = System.Text.Json.JsonSerializer.Serialize(exceeded),
             RequiresAcknowledgement = exceeded.Count > 0,
@@ -75,9 +78,9 @@ public sealed class QuoteBillingCommandHandler(IAppDbContext context, ITenantCon
         await context.SaveChangesAsync(cancellationToken);
         return new BillingQuoteDto(quote.Id, quote.ExpiresAt, quote.Currency, quote.BaseAmount,
             quote.TaxAmount, quote.TotalAmount, quote.ProrationCredit, quote.EffectiveAt, quote.NextRenewalAt,
-            quote.NextRenewalTotal, exceeded, quote.RequiresAcknowledgement);
+            quote.NextRenewalTotal, exceeded, quote.RequiresAcknowledgement,
+            request.Purpose == PaymentIntentPurpose.Upgrade ? upgradeEnd : null,
+            prepaidPlan?.Name, prepaid?.Cycle.ToString());
     }
 
-    public static string PriceVersion(PlanDefinition plan, BillingCycle cycle) =>
-        $"{plan.Id:N}:{cycle}:{(cycle == BillingCycle.Annual ? plan.AnnualPrice : plan.MonthlyPrice).ToString(CultureInfo.InvariantCulture)}";
 }

@@ -18,7 +18,6 @@ public sealed class GetPaymentIntentStatusQueryHandler(IAppDbContext context)
         var latest = await context.PaymentAttempts.AsNoTracking()
             .Where(item => item.PaymentIntentId == intent.Id)
             .OrderByDescending(item => item.InitiatedAt)
-            .Select(item => (PaymentAttemptStatus?)item.Status)
             .FirstOrDefaultAsync(cancellationToken);
         var status = intent.Status switch
         {
@@ -26,9 +25,11 @@ public sealed class GetPaymentIntentStatusQueryHandler(IAppDbContext context)
             PaymentIntentStatus.Failed => "failed",
             PaymentIntentStatus.Cancelled => "cancelled",
             PaymentIntentStatus.Superseded => "superseded",
-            _ when latest == PaymentAttemptStatus.AwaitingApproval => "awaiting_approval",
+            _ when latest != null && latest.Status == PaymentAttemptStatus.AwaitingApproval => "awaiting_approval",
             _ => "pending",
         };
-        return new PaymentIntentStatusDto(intent.Id, status, status is "pending" or "awaiting_approval" ? 5 : 0);
+        var pending = status is "pending" or "awaiting_approval";
+        return new PaymentIntentStatusDto(intent.Id, status, pending ? 5 : 0,
+            pending ? latest?.AuthorizationUrl : null, pending ? latest?.ApprovalMessage : null);
     }
 }

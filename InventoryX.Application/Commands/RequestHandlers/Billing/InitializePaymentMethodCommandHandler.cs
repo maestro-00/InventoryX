@@ -4,6 +4,7 @@ using InventoryX.Application.Commands.Requests.Billing;
 using InventoryX.Application.Exceptions;
 using InventoryX.Application.Options;
 using InventoryX.Application.Repository;
+using InventoryX.Application.Services;
 using InventoryX.Application.Services.IServices;
 using InventoryX.Domain.Models.Tenancy;
 using MediatR;
@@ -14,7 +15,7 @@ namespace InventoryX.Application.Commands.RequestHandlers.Billing;
 
 public sealed class InitializePaymentMethodCommandHandler(
     IAppDbContext context, IPaymentGateway paymentGateway, ITenantContext tenantContext,
-    IBillingSecretProtector secretProtector, IOptions<PaystackOptions> paystackOptions)
+    IBillingSecretProtector secretProtector, IOptions<PaystackOptions> paystackOptions, IOptions<BillingRolloutOptions>? rollout = null)
     : IRequestHandler<InitializePaymentMethodCommand, InitializePaymentMethodResult>
 {
     public const decimal VerificationAmount = 1m;
@@ -44,6 +45,8 @@ public sealed class InitializePaymentMethodCommandHandler(
                 attempt.PaymentIntentId == prior.Id, cancellationToken);
             return ToDto(prior, priorAttempt);
         }
+        rollout?.Value.EnsureCollectionEnabled();
+
         string? callbackUrl = null;
         if (channel == "card")
         {
@@ -80,26 +83,38 @@ public sealed class InitializePaymentMethodCommandHandler(
             TenantId = subscription.TenantId, SubscriptionId = subscription.Id,
             Purpose = PaymentIntentPurpose.MethodVerification,
             BaseAmount = VerificationAmount, TotalAmount = VerificationAmount,
-            Currency = tenant.Currency, IdempotencyKey = request.IdempotencyKey,
+            Currency = "GHS", IdempotencyKey = request.IdempotencyKey,
             RequestHash = hash,
         };
         var attempt = new PaymentAttempt
         {
             TenantId = subscription.TenantId, PaymentIntentId = intent.Id,
             PaymentMethodId = method.Id, Reference = $"method-{Guid.NewGuid():N}",
-            Amount = VerificationAmount, Currency = tenant.Currency, InitiatedAt = DateTime.UtcNow,
+            Amount = VerificationAmount, Currency = "GHS", InitiatedAt = DateTime.UtcNow,
         };
+        subscription.UpdatedAt = DateTime.UtcNow;
+        await BillingCollectionReservation.AcquireAsync(context, intent, cancellationToken);
         context.PaymentMethods.Add(method);
         context.PaymentIntents.Add(intent);
         context.PaymentAttempts.Add(attempt);
-        await context.SaveChangesAsync(cancellationToken);
+        try { await context.SaveChangesAsync(cancellationToken); }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new ConflictException("The subscription changed while preparing payment. Refresh billing before retrying.");
+        }
+        catch (DbUpdateException)
+        {
+            if (await BillingCollectionReservation.IsHeldAsync(context, subscription.Id, cancellationToken))
+                throw new ConflictException("A payment was prepared concurrently. Check billing status before retrying.");
+            throw;
+        }
 
         try
         {
             if (channel == "card")
             {
                 var initialized = await paymentGateway.InitializeAuthorizationAsync(new PaymentInitializationRequest(
-                    tenant.BillingEmail, VerificationAmount, tenant.Currency, "card", attempt.Reference,
+                    tenant.BillingEmail, VerificationAmount, "GHS", "card", attempt.Reference,
                     callbackUrl), cancellationToken);
                 if (initialized.Reference != attempt.Reference)
                     throw new InvalidOperationException("Paystack returned an unexpected method reference.");
@@ -108,7 +123,7 @@ public sealed class InitializePaymentMethodCommandHandler(
             else
             {
                 var charged = await paymentGateway.ChargeAsync(new PaymentChargeRequest(
-                    tenant.BillingEmail, VerificationAmount, tenant.Currency,
+                    tenant.BillingEmail, VerificationAmount, "GHS",
                     MobileMoneyProvider: request.Provider, Msisdn: request.Msisdn,
                     Reference: attempt.Reference), cancellationToken);
                 if (charged.Reference != attempt.Reference)
@@ -124,6 +139,8 @@ public sealed class InitializePaymentMethodCommandHandler(
                 }
                 else attempt.MarkUnknown();
             }
+            if (intent.Status == PaymentIntentStatus.Failed)
+                await BillingCollectionReservation.ReleaseAsync(context, intent, cancellationToken);
             await context.SaveChangesAsync(cancellationToken);
             return ToDto(intent, attempt);
         }
@@ -144,5 +161,7 @@ public sealed class InitializePaymentMethodCommandHandler(
                 PaymentAttemptStatus.Failed => "failed",
                 _ => "pending",
             }, intent.TotalAmount, intent.Currency,
-            attempt.AuthorizationUrl, attempt.ApprovalMessage, 5);
+            attempt.Status is PaymentAttemptStatus.Succeeded or PaymentAttemptStatus.Failed ? null : attempt.AuthorizationUrl,
+            attempt.Status == PaymentAttemptStatus.AwaitingApproval ? attempt.ApprovalMessage : null,
+            attempt.Status is PaymentAttemptStatus.Succeeded or PaymentAttemptStatus.Failed ? 0 : 5);
 }

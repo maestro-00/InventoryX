@@ -79,6 +79,8 @@ namespace InventoryX.Application.Repository
         DbSet<SupplierInvoiceLine> SupplierInvoiceLines { get; }
         DbSet<InventoryX.Domain.Models.Sync.RejectedOfflineSale> RejectedOfflineSales { get; }
 
+        /// <summary>Discard tracked state after a rolled-back unit of work before replaying authoritative records.</summary>
+        void DiscardChanges();
         Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
         DatabaseFacade Database { get; }
     }

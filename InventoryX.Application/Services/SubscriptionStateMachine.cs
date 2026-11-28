@@ -11,7 +11,7 @@ public static class SubscriptionStateMachine
     /// </summary>
     public static bool SettleVerifiedPayment(
         Subscription subscription, BillingPeriod period, PaymentIntent intent,
-        PaymentAttempt attempt, decimal verifiedAmount, string verifiedCurrency, DateTime confirmedAt)
+        PaymentAttempt attempt, decimal verifiedAmount, string verifiedCurrency, DateTime confirmedAt, DateTime evaluatedAt)
     {
         if (intent.Status == PaymentIntentStatus.Succeeded) return false;
         if (subscription.TenantId != period.TenantId || subscription.TenantId != intent.TenantId ||
@@ -41,11 +41,15 @@ public static class SubscriptionStateMachine
         attempt.MarkSucceeded(confirmedAt);
         intent.MarkSucceeded(confirmedAt);
         if (intent.Purpose != PaymentIntentPurpose.Upgrade) period.MarkPaid(confirmedAt);
+        if (!PaymentAppliesToCurrentAccess(subscription, period, intent, evaluatedAt)) return true;
         switch (intent.Purpose)
         {
             case PaymentIntentPurpose.Initial:
                 subscription.PlanDefinitionId = intent.TargetPlanDefinitionId!.Value;
                 subscription.BillingCycle = intent.TargetCycle!.Value;
+                subscription.CancelledAt = null;
+                subscription.PurgeAt = null;
+                subscription.RetentionWarningAcceptedAt = null;
                 subscription.BillingAnchor = period.StartAt;
                 subscription.CurrentPeriodStart = period.StartAt;
                 subscription.CurrentPeriodEnd = period.EndAt;
@@ -54,6 +58,20 @@ public static class SubscriptionStateMachine
                 subscription.PlanDefinitionId = intent.TargetPlanDefinitionId!.Value;
                 break;
             case PaymentIntentPurpose.Renewal:
+                if (period.StartAt > evaluatedAt)
+                {
+                    // Confirmed advance payment extends coverage, while current terms last until the boundary.
+                    subscription.CurrentPeriodEnd = period.EndAt;
+                    if (subscription.CancelledAt is { } cancellation && cancellation < period.EndAt)
+                    {
+                        subscription.CancelledAt = period.EndAt;
+                        subscription.PurgeAt = period.EndAt.AddDays(90);
+                        subscription.RetentionWarningAcceptedAt = null;
+                    }
+                    return true;
+                }
+                ApplyPaidRenewalAtBoundary(subscription, period, evaluatedAt);
+                break;
             case PaymentIntentPurpose.Recovery:
                 subscription.CurrentPeriodStart = period.StartAt;
                 subscription.CurrentPeriodEnd = period.EndAt;
@@ -62,6 +80,31 @@ public static class SubscriptionStateMachine
         RecordChargeSuccess(subscription, confirmedAt);
         return true;
     }
+
+    public static bool ApplyPaidRenewalAtBoundary(Subscription subscription, BillingPeriod period, DateTime now)
+    {
+        if (period.TenantId != subscription.TenantId || period.SubscriptionId != subscription.Id ||
+            period.Status != BillingPeriodStatus.Paid || period.StartAt > now || period.EndAt <= now ||
+            period.EndAt < subscription.CurrentPeriodEnd || period.StartAt < subscription.CurrentPeriodStart ||
+            subscription.Status is SubscriptionStatus.Cancelled or SubscriptionStatus.PurgePending ||
+            subscription.CancelledAt <= now) return false;
+        if (subscription.BillingCycle != period.Cycle) subscription.BillingAnchor = period.StartAt;
+        subscription.PlanDefinitionId = period.PlanDefinitionId;
+        subscription.BillingCycle = period.Cycle;
+        subscription.CurrentPeriodStart = period.StartAt;
+        subscription.CurrentPeriodEnd = period.EndAt;
+        RecordChargeSuccess(subscription, now);
+        return true;
+    }
+
+    /// <summary>Paid history can settle without granting outdated or cancelled access.</summary>
+    public static bool PaymentAppliesToCurrentAccess(Subscription subscription, BillingPeriod period,
+        PaymentIntent intent, DateTime evaluatedAt) =>
+        period.EndAt > evaluatedAt && (intent.Purpose == PaymentIntentPurpose.Initial ||
+            ((period.EndAt >= subscription.CurrentPeriodEnd ||
+                (intent.Purpose == PaymentIntentPurpose.Upgrade && period.StartAt == subscription.CurrentPeriodStart)) &&
+                subscription.Status is not (SubscriptionStatus.Cancelled or SubscriptionStatus.PurgePending) &&
+                !(subscription.CancelledAt <= evaluatedAt)));
 
     public static void ExpireTrialToFree(Subscription subscription, Guid freePlanId, DateTime now)
     {
@@ -108,6 +151,7 @@ public static class SubscriptionStateMachine
 
     public static void CancelAtPeriodEnd(Subscription subscription, DateTime now)
     {
+        subscription.RetentionWarningAcceptedAt = null;
         subscription.CancelledAt = subscription.CurrentPeriodEnd > now ? subscription.CurrentPeriodEnd : now;
         subscription.PurgeAt = subscription.CancelledAt.Value.AddDays(90);
     }
@@ -119,6 +163,7 @@ public static class SubscriptionStateMachine
         subscription.Status = SubscriptionStatus.Active;
         subscription.CancelledAt = null;
         subscription.PurgeAt = null;
+        subscription.RetentionWarningAcceptedAt = null;
     }
 
     public static void StartPurgeClock(Subscription subscription, DateTime now)

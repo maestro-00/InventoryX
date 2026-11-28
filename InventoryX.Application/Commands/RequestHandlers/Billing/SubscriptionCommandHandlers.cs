@@ -17,39 +17,29 @@ internal static class SubscriptionCommands
         await context.Subscriptions.Include(item => item.Plan).OrderByDescending(item => item.CreatedAt)
             .FirstOrDefaultAsync(cancellationToken) ?? throw new NotFoundException("Subscription not found.");
 
-    public static BillingSubscriptionDto ToDto(Subscription subscription) => new(
-        subscription.Id, subscription.Plan?.Name ?? string.Empty, subscription.Status.ToString(), subscription.BillingCycle.ToString(),
-        subscription.CurrentPeriodStart, subscription.CurrentPeriodEnd, subscription.TrialEndsAt, subscription.GraceExpiresAt,
-        subscription.CancelledAt, subscription.PurgeAt, [], null, null, null, subscription.Status is not (SubscriptionStatus.ReadOnly or SubscriptionStatus.Cancelled or SubscriptionStatus.PurgePending),
-        subscription.Status == SubscriptionStatus.ReadOnly ? "Your paid mutations are locked until the outstanding billing period is recovered." : null);
+    public static BillingSubscriptionDto ToDto(Subscription subscription)
+    {
+        var now = DateTime.UtcNow;
+        return new(subscription.Id, subscription.Plan?.Name ?? string.Empty,
+            SubscriptionAccessPolicy.EffectiveStatus(subscription, now).ToString(), subscription.BillingCycle.ToString(),
+            subscription.CurrentPeriodStart, subscription.CurrentPeriodEnd, subscription.TrialEndsAt, subscription.GraceExpiresAt,
+            subscription.CancelledAt, subscription.PurgeAt, [], null, null, null,
+            SubscriptionAccessPolicy.CanPerformPaidMutations(subscription, now),
+            SubscriptionAccessPolicy.WriteBlockReason(subscription, now));
+    }
 }
 
-public sealed class UpgradeSubscriptionCommandHandler(IAppDbContext context, IPaymentGateway paymentGateway)
-    : IRequestHandler<UpgradeSubscriptionCommand, BillingSubscriptionDto>
+public sealed class UpgradeSubscriptionCommandHandler(IAppDbContext context,
+    IRequestHandler<CreatePaymentIntentCommand, CreatePaymentIntentDto> payments)
+    : IRequestHandler<UpgradeSubscriptionCommand, CreatePaymentIntentDto>
 {
-    public async Task<BillingSubscriptionDto> Handle(UpgradeSubscriptionCommand request, CancellationToken cancellationToken)
+    public async Task<CreatePaymentIntentDto> Handle(UpgradeSubscriptionCommand request, CancellationToken cancellationToken)
     {
-        var subscription = await SubscriptionCommands.CurrentAsync(context, cancellationToken);
-        var target = await context.PlanDefinitions.SingleOrDefaultAsync(plan => plan.Id == request.PlanDefinitionId && plan.IsActive, cancellationToken)
-            ?? throw new NotFoundException("Target plan not found.");
-        var tenant = await context.Tenants.SingleAsync(item => item.Id == subscription.TenantId, cancellationToken);
-        if (subscription.PaymentMethodRef is null || string.IsNullOrWhiteSpace(tenant.BillingEmail))
-            throw new FluentValidation.ValidationException("Add a billing email and payment method before switching to a paid plan.");
-        var currentPrice = subscription.BillingCycle == BillingCycle.Annual ? subscription.Plan!.AnnualPrice : subscription.Plan!.MonthlyPrice;
-        var targetPrice = request.BillingCycle == BillingCycle.Annual ? target.AnnualPrice : target.MonthlyPrice;
-        var remaining = Math.Clamp((subscription.CurrentPeriodEnd - DateTime.UtcNow).TotalDays / Math.Max(1, (subscription.CurrentPeriodEnd - subscription.CurrentPeriodStart).TotalDays), 0, 1);
-        var prorated = Math.Round(Math.Max(0, targetPrice - currentPrice) * (decimal)remaining, 2);
-        if (prorated > 0)
-        {
-            var charge = await paymentGateway.ChargeAsync(new PaymentChargeRequest(tenant.BillingEmail, prorated,
-                AuthorizationCode: subscription.PaymentMethodRef), cancellationToken);
-            if (!string.Equals(charge.Status, "success", StringComparison.OrdinalIgnoreCase))
-                throw new ConflictException("The upgrade payment was not successful.");
-        }
-        SubscriptionStateMachine.ActivatePaidPlan(subscription, target.Id, request.BillingCycle, DateTime.UtcNow);
-        subscription.Plan = target;
-        await context.SaveChangesAsync(cancellationToken);
-        return SubscriptionCommands.ToDto(subscription);
+        var quote = await context.BillingQuotes.SingleOrDefaultAsync(q => q.Id == request.QuoteId, cancellationToken);
+        if (quote is null || quote.Purpose != PaymentIntentPurpose.Upgrade)
+            throw new ConflictException("Preview an upgrade quote before confirming payment.");
+        return await payments.Handle(new CreatePaymentIntentCommand(request.QuoteId, "card",
+            IdempotencyKey: request.IdempotencyKey), cancellationToken);
     }
 }
 
@@ -58,38 +48,11 @@ public sealed class DowngradeSubscriptionCommandHandler(IAppDbContext context)
 {
     public async Task<BillingSubscriptionDto> Handle(DowngradeSubscriptionCommand request, CancellationToken cancellationToken)
     {
-        var subscription = await SubscriptionCommands.CurrentAsync(context, cancellationToken);
-        var target = await context.PlanDefinitions.SingleOrDefaultAsync(plan => plan.Id == request.PlanDefinitionId && plan.IsActive, cancellationToken)
-            ?? throw new NotFoundException("Target plan not found.");
-        var exceeds = (target.MaxProducts is int products &&
-                       await BillingUsageReader.CurrentAsync(context, UsageMetric.Products, subscription.TenantId, cancellationToken) > products) ||
-                      (target.MaxLocations is int locations &&
-                       await BillingUsageReader.CurrentAsync(context, UsageMetric.Locations, subscription.TenantId, cancellationToken) > locations) ||
-                      (target.MaxUsers is int users &&
-                       await BillingUsageReader.CurrentAsync(context, UsageMetric.Users, subscription.TenantId, cancellationToken) > users) ||
-                      (target.MaxRegisters is int registers &&
-                       await BillingUsageReader.CurrentAsync(context, UsageMetric.Registers, subscription.TenantId, cancellationToken) > registers);
-        if (exceeds && !request.AcknowledgeOverLimit)
-            throw new ConflictException("The tenant exceeds one or more limits of the selected plan; set acknowledgeOverLimit=true to schedule the downgrade.");
-        var currentChange = await context.ScheduledSubscriptionChanges.SingleOrDefaultAsync(change =>
-            change.SubscriptionId == subscription.Id && change.Status == ScheduledChangeStatus.Scheduled,
-            cancellationToken);
-        currentChange?.Reverse();
-        context.ScheduledSubscriptionChanges.Add(new ScheduledSubscriptionChange
-        {
-            TenantId = subscription.TenantId,
-            SubscriptionId = subscription.Id,
-            Kind = ScheduledChangeKind.Downgrade,
-            TargetPlanDefinitionId = target.Id,
-            TargetCycle = subscription.BillingCycle,
-            QuotedNextPeriodAmount = subscription.BillingCycle == BillingCycle.Annual
-                ? target.AnnualPrice : target.MonthlyPrice,
-            EffectiveAt = subscription.CurrentPeriodEnd,
-            AcknowledgedAt = exceeds ? DateTime.UtcNow : null,
-        });
-        subscription.PendingPlanDefinitionId = target.Id;
-        await context.SaveChangesAsync(cancellationToken);
-        return SubscriptionCommands.ToDto(subscription);
+        var quote = await context.BillingQuotes.SingleOrDefaultAsync(q => q.Id == request.QuoteId, cancellationToken);
+        if (quote is null || quote.Purpose != PaymentIntentPurpose.Downgrade)
+            throw new ConflictException("Preview a downgrade quote and its exceeded limits before confirming.");
+        return await new ScheduleSubscriptionChangeCommandHandler(context).Handle(
+            new ScheduleSubscriptionChangeCommand(request.QuoteId, request.AcknowledgeOverLimit), cancellationToken);
     }
 }
 
@@ -124,7 +87,11 @@ public sealed class ReactivateSubscriptionCommandHandler(IAppDbContext context) 
         var cancellation = await context.ScheduledSubscriptionChanges.SingleOrDefaultAsync(change =>
             change.SubscriptionId == subscription.Id && change.Status == ScheduledChangeStatus.Scheduled &&
             change.Kind == ScheduledChangeKind.Cancel, cancellationToken);
-        cancellation?.Reverse();
+        if (cancellation is null || cancellation.EffectiveAt <= DateTime.UtcNow ||
+            subscription.CurrentPeriodEnd <= DateTime.UtcNow ||
+            subscription.Status is SubscriptionStatus.Cancelled or SubscriptionStatus.PurgePending)
+            throw new ConflictException("Paid access has ended. Request an initial payment quote to reactivate.");
+        cancellation.Reverse();
         try { SubscriptionStateMachine.Reactivate(subscription, DateTime.UtcNow); }
         catch (InvalidOperationException exception) { throw new ConflictException(exception.Message); }
         await context.SaveChangesAsync(cancellationToken);
@@ -145,6 +112,26 @@ public sealed class ScheduleSubscriptionChangeCommandHandler(IAppDbContext conte
         if (quote.SubscriptionId != subscription.Id) throw new UnauthorizedAccessException("The quote belongs to another subscription.");
         if (quote.RequiresAcknowledgement && !request.AcknowledgeExceededLimits)
             throw new ConflictException("The selected plan exceeds current usage; acknowledge the listed limits before scheduling.");
+        var target = await context.PlanDefinitions.SingleOrDefaultAsync(p => p.Id == quote.TargetPlanDefinitionId && p.IsActive, cancellationToken)
+            ?? throw new ConflictException("The target plan is no longer published. Request a new quote.");
+        var current = subscription.Plan ?? throw new NotFoundException("Subscription plan not found.");
+        BillingQuotePolicy.Validate(subscription, current, target, quote.TargetCycle, quote.Purpose, DateTime.UtcNow);
+        if (quote.PriceVersion != BillingQuotePolicy.SnapshotVersion(subscription, current, target, quote.TargetCycle, quote.Purpose))
+            throw new ConflictException("This quote is stale. Request a new change quote.");
+        if (quote.Purpose == PaymentIntentPurpose.Downgrade)
+        {
+            var exceeded = await BillingQuotePolicy.ExceededLimitsAsync(context, subscription.TenantId, target, cancellationToken);
+            var previewed = System.Text.Json.JsonSerializer.Deserialize<List<string>>(quote.ExceededLimits) ?? [];
+            if (exceeded.Except(previewed).Any())
+                throw new ConflictException("Usage changed. Request a new quote to review every exceeded limit.");
+            if (exceeded.Count > 0 && !request.AcknowledgeExceededLimits)
+                throw new ConflictException("Acknowledge every exceeded limit before confirming this downgrade.");
+        }
+        var claimKey = $"billing-quote:{quote.Id:N}";
+        if (await context.BillingIdempotencyRecords.AnyAsync(r => r.Key == claimKey, cancellationToken))
+            throw new ConflictException("This quote has already been confirmed. Refresh billing to see the scheduled change.");
+        context.BillingIdempotencyRecords.Add(new BillingIdempotencyRecord { TenantId = subscription.TenantId,
+            Key = claimKey, RequestHash = quote.PriceVersion[3..], ResponseJson = "{}", CompletedAt = DateTime.UtcNow });
         var pending = await context.ScheduledSubscriptionChanges.SingleOrDefaultAsync(c => c.SubscriptionId == subscription.Id && c.Status == ScheduledChangeStatus.Scheduled, cancellationToken);
         pending?.Reverse();
         context.ScheduledSubscriptionChanges.Add(new ScheduledSubscriptionChange
@@ -156,8 +143,9 @@ public sealed class ScheduleSubscriptionChangeCommandHandler(IAppDbContext conte
             ExceededLimitsJson = quote.ExceededLimits, AcknowledgedAt = quote.RequiresAcknowledgement ? DateTime.UtcNow : null,
         });
         if (quote.Purpose == PaymentIntentPurpose.Downgrade) subscription.PendingPlanDefinitionId = quote.TargetPlanDefinitionId;
-        await context.SaveChangesAsync(cancellationToken);
-        return SubscriptionCommands.ToDto(subscription);
+        try { await context.SaveChangesAsync(cancellationToken); }
+        catch (DbUpdateException) { throw new ConflictException("This change was confirmed concurrently. Refresh billing before retrying."); }
+        return await new GetCurrentBillingSubscriptionQueryHandler(context).Handle(new GetCurrentBillingSubscriptionQuery(), cancellationToken);
     }
 }
 

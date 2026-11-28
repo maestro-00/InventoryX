@@ -49,11 +49,26 @@ public sealed class GetCurrentBillingSubscriptionQueryHandler(IAppDbContext cont
         var scheduled = await context.ScheduledSubscriptionChanges.AsNoTracking()
             .Where(change => change.SubscriptionId == subscription.Id && change.Status == ScheduledChangeStatus.Scheduled)
             .OrderByDescending(change => change.CreatedAt).FirstOrDefaultAsync(cancellationToken);
-        var nextRenewalAt = subscription.Status is SubscriptionStatus.Active or SubscriptionStatus.PastDue
+        var now = DateTime.UtcNow;
+        var effectiveStatus = SubscriptionAccessPolicy.EffectiveStatus(subscription, now);
+        var nextRenewalAt = subscription.CancelledAt is null && effectiveStatus is SubscriptionStatus.Active or SubscriptionStatus.PastDue
             ? subscription.CurrentPeriodEnd : (DateTime?)null;
         decimal? nextRenewalAmount = nextRenewalAt is null ? null :
             subscription.BillingCycle == BillingCycle.Annual ? plan.AnnualPrice : plan.MonthlyPrice;
-        return new BillingSubscriptionDto(subscription.Id, plan.Name, subscription.Status.ToString(), subscription.BillingCycle.ToString(),
+        var prepaid = await context.BillingPeriods.AsNoTracking().Where(period =>
+                period.SubscriptionId == subscription.Id && period.Status == BillingPeriodStatus.Paid &&
+                period.EndAt == subscription.CurrentPeriodEnd && period.StartAt > subscription.CurrentPeriodStart)
+            .OrderByDescending(period => period.StartAt).FirstOrDefaultAsync(cancellationToken);
+        if (nextRenewalAt is not null && prepaid is not null)
+        {
+            var renewalPlan = await context.PlanDefinitions.AsNoTracking()
+                .SingleAsync(item => item.Id == prepaid.PlanDefinitionId, cancellationToken);
+            nextRenewalAmount = prepaid.Cycle == BillingCycle.Annual ? renewalPlan.AnnualPrice : renewalPlan.MonthlyPrice;
+        }
+        if (nextRenewalAt is not null && scheduled is not null && scheduled.Kind != ScheduledChangeKind.Cancel &&
+            scheduled.EffectiveAt == subscription.CurrentPeriodEnd)
+            nextRenewalAmount = scheduled.QuotedNextPeriodAmount;
+        return new BillingSubscriptionDto(subscription.Id, plan.Name, effectiveStatus.ToString(), subscription.BillingCycle.ToString(),
             subscription.CurrentPeriodStart, subscription.CurrentPeriodEnd, subscription.TrialEndsAt, subscription.GraceExpiresAt,
             subscription.CancelledAt, subscription.PurgeAt,
             [
@@ -67,14 +82,16 @@ public sealed class GetCurrentBillingSubscriptionQueryHandler(IAppDbContext cont
                 activeMethod.Kind == PaymentMethodKind.Card ? "card" : "mobile_money",
                 activeMethod.Provider, activeMethod.MaskedIdentifier, activeMethod.Brand,
                 activeMethod.ExpiryMonth, activeMethod.ExpiryYear, activeMethod.RenewalMode.ToString()),
-            subscription.Status is not (SubscriptionStatus.ReadOnly or SubscriptionStatus.Cancelled or SubscriptionStatus.PurgePending),
-            subscription.Status == SubscriptionStatus.ReadOnly
-                ? "Your paid mutations are locked until the outstanding billing period is recovered."
-                : null,
+            SubscriptionAccessPolicy.CanPerformPaidMutations(subscription, now),
+            SubscriptionAccessPolicy.WriteBlockReason(subscription, now),
             scheduled?.Id, scheduled?.Kind.ToString(), scheduled?.EffectiveAt,
-            subscription.Status == SubscriptionStatus.PastDue ? nextRenewalAmount : null,
+            effectiveStatus is SubscriptionStatus.PastDue or SubscriptionStatus.ReadOnly
+                ? (await context.BillingPeriods.AsNoTracking().Where(p => p.SubscriptionId == subscription.Id &&
+                    p.Status != BillingPeriodStatus.Paid && p.Status != BillingPeriodStatus.Waived)
+                    .OrderByDescending(p => p.StartAt).Select(p => (decimal?)p.TotalAmount).FirstOrDefaultAsync(cancellationToken)
+                    ?? (subscription.BillingCycle == BillingCycle.Annual ? plan.AnnualPrice : plan.MonthlyPrice)) : null,
             subscription.LastChargeAttemptAt, subscription.FailedChargeAttempts,
-            subscription.Status == SubscriptionStatus.PastDue ? "retrying" : null);
+            effectiveStatus == SubscriptionStatus.PastDue ? "retrying" : effectiveStatus == SubscriptionStatus.ReadOnly ? "locked" : null);
     }
 }
 

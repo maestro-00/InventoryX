@@ -22,7 +22,8 @@ public sealed class BillingIdempotencyBehavior<TRequest, TResponse>(
             return await next(cancellationToken);
         var key = idempotent.IdempotencyKey;
         if (key is null) return await next(cancellationToken);
-        if (string.IsNullOrWhiteSpace(key) || key.Length > 200)
+        if (string.IsNullOrWhiteSpace(key) || key.Length > 200 ||
+            key.StartsWith("__billing:", StringComparison.Ordinal) || key.StartsWith("billing-quote:", StringComparison.Ordinal))
             throw new BillingIdempotencyConflictException("A valid Idempotency-Key header is required for this billing mutation.");
         var tenantId = tenantContext.TenantId
             ?? throw new InvalidOperationException("A tenant context is required for billing idempotency.");

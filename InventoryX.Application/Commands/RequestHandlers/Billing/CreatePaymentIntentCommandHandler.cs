@@ -15,7 +15,8 @@ namespace InventoryX.Application.Commands.RequestHandlers.Billing;
 
 public sealed class CreatePaymentIntentCommandHandler(
     IAppDbContext context, ITenantContext tenantContext, IPaymentGateway gateway,
-    IOptions<PaystackOptions> paystackOptions, IBillingSecretProtector secretProtector)
+    IOptions<PaystackOptions> paystackOptions, IBillingSecretProtector secretProtector,
+    IOptions<BillingRolloutOptions>? rollout = null)
     : IRequestHandler<CreatePaymentIntentCommand, CreatePaymentIntentDto>
 {
     public async Task<CreatePaymentIntentDto> Handle(CreatePaymentIntentCommand request, CancellationToken cancellationToken)
@@ -32,55 +33,64 @@ public sealed class CreatePaymentIntentCommandHandler(
             throw new FluentValidation.ValidationException("Mobile money requires provider and phone number.");
         var requestHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
             $"{request.QuoteId:N}|{methodKind}|{request.Provider}|{request.PhoneNumber}")));
-        var existing = await context.PaymentIntents.SingleOrDefaultAsync(i => i.IdempotencyKey == request.IdempotencyKey,
-            cancellationToken);
-        if (existing is not null)
-        {
-            if (existing.RequestHash != requestHash)
-                throw new ConflictException("The Idempotency-Key was already used for another purchase.");
-            var priorAttempt = await context.PaymentAttempts.SingleAsync(a => a.PaymentIntentId == existing.Id,
-                cancellationToken);
-            return ToDto(existing.Id, priorAttempt);
-        }
+        var replay = await ReplayAsync(request.IdempotencyKey, requestHash, cancellationToken);
+        if (replay is not null) return replay;
 
+        rollout?.Value.EnsureCollectionEnabled();
         var quote = await context.BillingQuotes.SingleOrDefaultAsync(q => q.Id == request.QuoteId, cancellationToken)
             ?? throw new NotFoundException("Quote not found.");
         if (quote.ExpiresAt <= DateTime.UtcNow || quote.Purpose is not (PaymentIntentPurpose.Initial or PaymentIntentPurpose.Recovery or PaymentIntentPurpose.Upgrade))
             throw new ConflictException("The quote has expired or is no longer valid.");
-        string? callbackUrl = null;
-        if (methodKind == "card" && quote.Purpose != PaymentIntentPurpose.Upgrade)
-        {
-            callbackUrl = paystackOptions.Value.CallbackUrl;
-            if (!Uri.TryCreate(callbackUrl, UriKind.Absolute, out var callback) ||
-                (callback.Scheme != Uri.UriSchemeHttps && !(callback.Scheme == Uri.UriSchemeHttp && callback.IsLoopback)) ||
-                callback.AbsolutePath.TrimEnd('/') != "/settings/billing" ||
-                !string.IsNullOrEmpty(callback.UserInfo))
-                throw new FluentValidation.ValidationException(
-                    "Paystack:CallbackUrl must be the absolute owner billing return URL.");
-            callbackUrl = callback.AbsoluteUri;
-        }
         var plan = await context.PlanDefinitions.SingleOrDefaultAsync(p => p.Id == quote.TargetPlanDefinitionId && p.IsActive,
             cancellationToken) ?? throw new ConflictException("The selected plan is no longer published.");
-        if (quote.Purpose != PaymentIntentPurpose.Recovery &&
-            quote.PriceVersion != QuoteBillingCommandHandler.PriceVersion(plan, quote.TargetCycle))
-            throw new ConflictException("The plan price changed; request a new quote.");
         var subscription = await context.Subscriptions.Include(s => s.Plan)
             .SingleAsync(s => s.Id == quote.SubscriptionId, cancellationToken);
+        if (quote.Purpose != PaymentIntentPurpose.Recovery)
+        {
+            var currentPlan = subscription.Plan ?? throw new ConflictException("Refresh billing before confirming this quote.");
+            BillingQuotePolicy.Validate(subscription, currentPlan, plan, quote.TargetCycle, quote.Purpose, DateTime.UtcNow);
+            if (quote.PriceVersion != BillingQuotePolicy.SnapshotVersion(subscription, currentPlan, plan, quote.TargetCycle, quote.Purpose))
+                throw new ConflictException("The quote no longer matches current prices or subscription state. Request a new quote.");
+        }
+        var quoteClaimKey = $"billing-quote:{quote.Id:N}";
+        if (await context.BillingIdempotencyRecords.AnyAsync(r => r.Key == quoteClaimKey, cancellationToken))
+        {
+            replay = await ReplayAsync(request.IdempotencyKey, requestHash, cancellationToken);
+            if (replay is not null) return replay;
+            throw new ConflictException("This quote has already been confirmed. Check the existing payment status.");
+        }
         var tenant = await context.Tenants.SingleAsync(t => t.Id == tenantContext.TenantId.Value, cancellationToken);
         if (string.IsNullOrWhiteSpace(tenant.BillingEmail))
             throw new FluentValidation.ValidationException("A billing email is required before payment.");
+        if (quote.Purpose == PaymentIntentPurpose.Recovery)
+        {
+            var older = await context.BillingPeriods.Where(p => p.SubscriptionId == subscription.Id &&
+                p.EndAt <= quote.EffectiveAt && p.Status != BillingPeriodStatus.Paid && p.Status != BillingPeriodStatus.Waived)
+                .ToListAsync(cancellationToken);
+            foreach (var old in older)
+            {
+                old.Waive(DateTime.UtcNow, "Locked periods are not collected on recovery.");
+                var obsolete = await context.PaymentIntents.Where(i => i.BillingPeriodId == old.Id).ToListAsync(cancellationToken);
+                foreach (var item in obsolete) item.Supersede();
+            }
+            await context.SaveChangesAsync(cancellationToken);
+        }
         if (await context.PaymentIntents.AnyAsync(i => i.SubscriptionId == subscription.Id &&
             i.Status == PaymentIntentStatus.Pending, cancellationToken))
+        {
+            replay = await ReplayAsync(request.IdempotencyKey, requestHash, cancellationToken);
+            if (replay is not null) return replay;
             throw new ConflictException("A payment is already pending; check its status before retrying.");
+        }
 
-        var start = quote.Purpose == PaymentIntentPurpose.Recovery ? subscription.CurrentPeriodStart : DateTime.UtcNow;
-        var end = BillingPeriodService.Boundary(new DateTimeOffset(start), quote.TargetCycle, 1).UtcDateTime;
+        var start = quote.Purpose == PaymentIntentPurpose.Upgrade ? subscription.CurrentPeriodStart : quote.EffectiveAt;
+        var end = quote.Purpose == PaymentIntentPurpose.Upgrade ? subscription.CurrentPeriodEnd : quote.NextRenewalAt;
         BillingPeriod period;
         if (quote.Purpose == PaymentIntentPurpose.Upgrade)
         {
-            period = await context.BillingPeriods.SingleOrDefaultAsync(p => p.SubscriptionId == subscription.Id &&
-                p.StartAt == subscription.CurrentPeriodStart && p.EndAt == subscription.CurrentPeriodEnd, cancellationToken)
-                ?? new BillingPeriod
+            var existingPeriod = await context.BillingPeriods.SingleOrDefaultAsync(p => p.SubscriptionId == subscription.Id &&
+                p.StartAt == subscription.CurrentPeriodStart && p.EndAt == subscription.CurrentPeriodEnd, cancellationToken);
+            period = existingPeriod ?? new BillingPeriod
                 {
                     TenantId = subscription.TenantId, SubscriptionId = subscription.Id,
                     StartAt = subscription.CurrentPeriodStart, EndAt = subscription.CurrentPeriodEnd,
@@ -88,11 +98,14 @@ public sealed class CreatePaymentIntentCommandHandler(
                     PriceVersion = $"existing:{subscription.PlanDefinitionId:N}", BaseAmount = currentPrice(subscription),
                     TotalAmount = currentPrice(subscription), Currency = quote.Currency,
                 };
-            if (period.Id == Guid.Empty) { period.MarkPaid(DateTime.UtcNow); context.BillingPeriods.Add(period); }
+            if (existingPeriod is null) { period.MarkPaid(DateTime.UtcNow); context.BillingPeriods.Add(period); }
         }
         else
         {
-            period = new BillingPeriod
+            var existingPeriod = quote.Purpose == PaymentIntentPurpose.Recovery
+                ? await context.BillingPeriods.SingleOrDefaultAsync(p => p.SubscriptionId == subscription.Id &&
+                    p.StartAt == start && p.Cycle == quote.TargetCycle, cancellationToken) : null;
+            period = existingPeriod ?? new BillingPeriod
             {
                 TenantId = subscription.TenantId, SubscriptionId = subscription.Id,
                 StartAt = start, EndAt = end, Cycle = quote.TargetCycle,
@@ -100,7 +113,9 @@ public sealed class CreatePaymentIntentCommandHandler(
                 BaseAmount = quote.BaseAmount, TaxAmount = quote.TaxAmount,
                 TotalAmount = quote.TotalAmount, Currency = quote.Currency,
             };
-            context.BillingPeriods.Add(period);
+            if (existingPeriod is null) context.BillingPeriods.Add(period);
+            if (period.Status is BillingPeriodStatus.Paid or BillingPeriodStatus.Waived)
+                throw new ConflictException("The billing period is no longer collectible.");
         }
         var intent = new PaymentIntent
         {
@@ -117,7 +132,11 @@ public sealed class CreatePaymentIntentCommandHandler(
             Reference = $"bill-{Guid.NewGuid():N}", Amount = quote.TotalAmount,
             Currency = quote.Currency, InitiatedAt = DateTime.UtcNow,
         };
-        var method = quote.Purpose == PaymentIntentPurpose.Upgrade
+        var savedCard = quote.Purpose == PaymentIntentPurpose.Recovery && methodKind == "card" && subscription.CurrentPaymentMethodId is { } savedMethodId
+            ? await context.PaymentMethods.SingleOrDefaultAsync(m => m.Id == savedMethodId && m.Kind == PaymentMethodKind.Card &&
+                m.Status == PaymentMethodStatus.Active && m.EncryptedAuthorizationCode != null, cancellationToken) : null;
+        var useSavedMethod = quote.Purpose == PaymentIntentPurpose.Upgrade || savedCard is not null;
+        var method = useSavedMethod
             ? (subscription.CurrentPaymentMethodId is { } currentMethodId
                 ? await context.PaymentMethods.SingleOrDefaultAsync(m => m.Id == currentMethodId &&
                     m.Status == PaymentMethodStatus.Active, cancellationToken)
@@ -134,19 +153,56 @@ public sealed class CreatePaymentIntentCommandHandler(
                     ? secretProtector.Protect(subscription.TenantId, request.PhoneNumber!) : null,
             };
         if (method is null) throw new ConflictException("Add an active payment method before upgrading.");
+        string? callbackUrl = null;
+        if (methodKind == "card" && !useSavedMethod)
+        {
+            callbackUrl = paystackOptions.Value.CallbackUrl;
+            if (!Uri.TryCreate(callbackUrl, UriKind.Absolute, out var callback) ||
+                (callback.Scheme != Uri.UriSchemeHttps && !(callback.Scheme == Uri.UriSchemeHttp && callback.IsLoopback)) ||
+                callback.AbsolutePath.TrimEnd('/') != "/settings/billing" ||
+                !string.IsNullOrEmpty(callback.UserInfo))
+                throw new FluentValidation.ValidationException(
+                    "Paystack:CallbackUrl must be the absolute owner billing return URL.");
+            callbackUrl = callback.AbsoluteUri;
+        }
         attempt.PaymentMethodId = method.Id;
+        subscription.UpdatedAt = DateTime.UtcNow;
+        try { await BillingCollectionReservation.AcquireAsync(context, intent, cancellationToken); }
+        catch (ConflictException)
+        {
+            context.DiscardChanges();
+            replay = await ReplayAsync(request.IdempotencyKey, requestHash, cancellationToken);
+            if (replay is not null) return replay;
+            throw;
+        }
+        context.BillingIdempotencyRecords.Add(new BillingIdempotencyRecord
+        {
+            TenantId = subscription.TenantId, Key = quoteClaimKey, RequestHash = requestHash,
+            ResponseJson = System.Text.Json.JsonSerializer.Serialize(new { intentId = intent.Id }),
+            CompletedAt = DateTime.UtcNow,
+        });
         context.PaymentIntents.Add(intent);
-        if (quote.Purpose != PaymentIntentPurpose.Upgrade) context.PaymentMethods.Add(method);
+        if (!useSavedMethod) context.PaymentMethods.Add(method);
         context.PaymentAttempts.Add(attempt);
         try
         {
             await context.SaveChangesAsync(cancellationToken);
         }
-        catch (DbUpdateException)
+        catch (DbUpdateException error)
         {
+            context.DiscardChanges();
             var winner = await context.PaymentIntents.AsNoTracking().SingleOrDefaultAsync(
                 i => i.IdempotencyKey == request.IdempotencyKey, cancellationToken);
-            if (winner is null) throw;
+            if (winner is null)
+            {
+                if (await BillingCollectionReservation.IsHeldAsync(context, subscription.Id, cancellationToken))
+                    throw new ConflictException("A payment was prepared concurrently. Check billing status before retrying.");
+                if (await context.BillingIdempotencyRecords.AsNoTracking().AnyAsync(r => r.Key == quoteClaimKey, cancellationToken))
+                    throw new ConflictException("This quote has already been confirmed. Check the existing payment status.");
+                if (error is DbUpdateConcurrencyException)
+                    throw new ConflictException("The subscription changed while preparing payment. Refresh billing before retrying.");
+                throw;
+            }
             if (winner.RequestHash != requestHash)
                 throw new ConflictException("The Idempotency-Key was already used for another purchase.");
             var winnerAttempt = await context.PaymentAttempts.AsNoTracking().SingleAsync(
@@ -156,7 +212,7 @@ public sealed class CreatePaymentIntentCommandHandler(
 
         try
         {
-            if (quote.Purpose == PaymentIntentPurpose.Upgrade)
+            if (useSavedMethod)
             {
                 var charged = await gateway.ChargeAsync(new PaymentChargeRequest(
                     tenant.BillingEmail, quote.TotalAmount, quote.Currency,
@@ -202,6 +258,8 @@ public sealed class CreatePaymentIntentCommandHandler(
                 else
                     attempt.MarkUnknown();
             }
+            if (intent.Status == PaymentIntentStatus.Failed)
+                await BillingCollectionReservation.ReleaseAsync(context, intent, cancellationToken);
             await context.SaveChangesAsync(cancellationToken);
             return ToDto(intent.Id, attempt);
         }
@@ -211,6 +269,16 @@ public sealed class CreatePaymentIntentCommandHandler(
             await context.SaveChangesAsync(cancellationToken);
             throw;
         }
+    }
+
+    private async Task<CreatePaymentIntentDto?> ReplayAsync(string key, string requestHash, CancellationToken cancellationToken)
+    {
+        var existing = await context.PaymentIntents.AsNoTracking().SingleOrDefaultAsync(i => i.IdempotencyKey == key, cancellationToken);
+        if (existing is null) return null;
+        if (existing.RequestHash != requestHash)
+            throw new ConflictException("The Idempotency-Key was already used for another purchase.");
+        var attempt = await context.PaymentAttempts.AsNoTracking().SingleAsync(a => a.PaymentIntentId == existing.Id, cancellationToken);
+        return ToDto(existing.Id, attempt);
     }
 
     private static decimal currentPrice(Subscription subscription) => subscription.Plan is null
@@ -224,5 +292,7 @@ public sealed class CreatePaymentIntentCommandHandler(
                 PaymentAttemptStatus.Succeeded => "succeeded",
                 _ => "pending",
             },
-            attempt.AuthorizationUrl, attempt.ApprovalMessage, 5);
+            attempt.Status is PaymentAttemptStatus.Succeeded or PaymentAttemptStatus.Failed ? null : attempt.AuthorizationUrl,
+            attempt.Status == PaymentAttemptStatus.AwaitingApproval ? attempt.ApprovalMessage : null,
+            attempt.Status is PaymentAttemptStatus.Succeeded or PaymentAttemptStatus.Failed ? 0 : 5);
 }

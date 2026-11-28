@@ -12,4 +12,5 @@ public sealed record BillingQuoteDto(
     Guid QuoteId, DateTime ExpiresAt, string Currency,
     decimal BaseAmount, decimal TaxAmount, decimal TotalAmount, decimal ProrationCredit,
     DateTime EffectiveAt, DateTime NextRenewalAt, decimal NextRenewalTotal,
-    IReadOnlyList<string> ExceededLimits, bool RequiresAcknowledgement);
+    IReadOnlyList<string> ExceededLimits, bool RequiresAcknowledgement,
+    DateTime? UpgradeEndsAt = null, string? PrepaidRenewalPlan = null, string? PrepaidRenewalCycle = null);

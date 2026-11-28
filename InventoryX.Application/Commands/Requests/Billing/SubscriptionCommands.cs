@@ -5,11 +5,9 @@ using MediatR;
 
 namespace InventoryX.Application.Commands.Requests.Billing;
 
-public sealed class UpgradeSubscriptionCommand : IRequest<BillingSubscriptionDto>, IReadOnlyWriteExemptCommand, IAuditedCommand, IBillingIdempotentRequest
+public sealed class UpgradeSubscriptionCommand : IRequest<CreatePaymentIntentDto>, IReadOnlyWriteExemptCommand, IAuditedCommand
 {
-    public Guid PlanDefinitionId { get; init; }
-    public BillingCycle BillingCycle { get; init; } = BillingCycle.Monthly;
-    public string Email { get; init; } = string.Empty;
+    public Guid QuoteId { get; init; }
     public string AuditAction => "billing.subscription.upgrade";
     public string AuditEntityType => "Subscription";
     public string AuditEntityId => "current";
@@ -18,7 +16,7 @@ public sealed class UpgradeSubscriptionCommand : IRequest<BillingSubscriptionDto
 
 public sealed class DowngradeSubscriptionCommand : IRequest<BillingSubscriptionDto>, IReadOnlyWriteExemptCommand, IAuditedCommand, IBillingIdempotentRequest
 {
-    public Guid PlanDefinitionId { get; init; }
+    public Guid QuoteId { get; init; }
     public bool AcknowledgeOverLimit { get; init; }
     public string AuditAction => "billing.subscription.downgrade";
     public string AuditEntityType => "Subscription";
