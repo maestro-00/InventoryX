@@ -40,6 +40,7 @@ public sealed class BillingController(ISender sender) : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status402PaymentRequired)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status503ServiceUnavailable)]
     public async Task<ActionResult<CreatePaymentIntentDto>> Purchase(
         [FromBody] CreateBillingPurchaseRequest request,
         [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
@@ -103,6 +104,7 @@ public sealed class BillingController(ISender sender) : ControllerBase
     [ProducesResponseType(typeof(InitializePaymentMethodResult), StatusCodes.Status202Accepted)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status503ServiceUnavailable)]
     public async Task<ActionResult<InitializePaymentMethodResult>> ReplacePaymentMethod(
         [FromBody] ReplacePaymentMethodRequest request,
         [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
@@ -154,12 +156,14 @@ public sealed class BillingController(ISender sender) : ControllerBase
 
     [HttpPost("subscription/upgrade")]
     [Authorize(Roles = "Owner")]
-    [ProducesResponseType(typeof(BillingSubscriptionDto), StatusCodes.Status200OK)]
-    public Task<BillingSubscriptionDto> Upgrade([FromBody] UpgradeSubscriptionCommand command,
+    [ProducesResponseType(typeof(CreatePaymentIntentDto), StatusCodes.Status202Accepted)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status503ServiceUnavailable)]
+    public async Task<ActionResult<CreatePaymentIntentDto>> Upgrade([FromBody] UpgradeSubscriptionCommand command,
         [FromHeader(Name = "Idempotency-Key")] string idempotencyKey, CancellationToken cancellationToken)
     {
         command.IdempotencyKey = idempotencyKey;
-        return sender.Send(command, cancellationToken);
+        return Accepted(await sender.Send(command, cancellationToken));
     }
 
     [HttpPost("subscription/downgrade")]
@@ -231,11 +235,14 @@ public sealed class BillingController(ISender sender) : ControllerBase
     [Authorize(Roles = "Owner")]
     [ProducesResponseType(typeof(CreatePaymentIntentDto), StatusCodes.Status202Accepted)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status402PaymentRequired)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status503ServiceUnavailable)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<ActionResult<CreatePaymentIntentDto>> Recovery(
         [FromBody] RecoveryRequest request, [FromHeader(Name = "Idempotency-Key")] string idempotencyKey,
         CancellationToken cancellationToken)
     {
-        var result = await sender.Send(new StartRecoveryCommand(request.MethodKind, request.Provider, request.PhoneNumber, idempotencyKey), cancellationToken);
+        var result = await sender.Send(new StartRecoveryCommand(request.MethodKind, request.Provider, request.PhoneNumber, idempotencyKey,
+            request.ExpectedTotalAmount, request.ExpectedCurrency), cancellationToken);
         return AcceptedAtAction(nameof(PaymentIntentStatus), new { id = result.IntentId }, result);
     }
 }
@@ -249,6 +256,7 @@ public sealed record CreateBillingPurchaseRequest(Guid QuoteId, string MethodKin
     string? Provider, string? PhoneNumber);
 
 public sealed record ReplacePaymentMethodRequest(string Channel, string? Provider, string? Msisdn);
-public sealed record RecoveryRequest(string MethodKind, string? Provider, string? PhoneNumber);
+public sealed record RecoveryRequest(string MethodKind, string? Provider, string? PhoneNumber,
+    decimal? ExpectedTotalAmount = null, string? ExpectedCurrency = null);
 public sealed record MethodVerificationQuoteDto(decimal BaseAmount, decimal TaxAmount,
     decimal TotalAmount, string Currency);
