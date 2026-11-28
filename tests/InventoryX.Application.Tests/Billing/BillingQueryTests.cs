@@ -20,6 +20,79 @@ public sealed class BillingQueryTests : IDisposable
 
     public BillingQueryTests() => _db = new TestDb(_tenantId, "owner-1");
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Reads_deny_paid_mutations_at_grace_or_cancellation_boundary_without_a_worker(bool grace)
+    {
+        await using var context = _db.CreateContext();
+        var plan = new PlanDefinition { Name = "Standard", Tier = PlanTier.Standard, MonthlyPrice = 199m };
+        var deadline = DateTime.UtcNow.AddSeconds(-1);
+        var subscription = new Subscription { TenantId = _tenantId, PlanDefinitionId = plan.Id,
+            Status = grace ? SubscriptionStatus.PastDue : SubscriptionStatus.Active,
+            GraceExpiresAt = grace ? deadline : null, CancelledAt = grace ? null : deadline,
+            CurrentPeriodStart = deadline.AddMonths(-1), CurrentPeriodEnd = deadline };
+        context.AddRange(plan, subscription);
+        await context.SaveChangesAsync();
+        var result = await new GetCurrentBillingSubscriptionQueryHandler(context).Handle(new GetCurrentBillingSubscriptionQuery(), CancellationToken.None);
+        result.CanPerformPaidMutations.Should().BeFalse();
+        result.ReadOnlyReason.Should().NotBeNullOrWhiteSpace();
+    }
+
+    [Fact]
+    public async Task Prepaid_future_terms_determine_next_charge_without_changing_current_plan_display()
+    {
+        await using var context = _db.CreateContext();
+        var now = DateTime.UtcNow;
+        var due = now.AddHours(12);
+        var current = new PlanDefinition { Name = "Current", Tier = PlanTier.Professional, MonthlyPrice = 50m };
+        var next = new PlanDefinition { Name = "Next", Tier = PlanTier.Standard, AnnualPrice = 300m };
+        var subscription = new Subscription { TenantId = _tenantId, PlanDefinitionId = current.Id,
+            Status = SubscriptionStatus.Active, BillingCycle = BillingCycle.Monthly,
+            CurrentPeriodStart = due.AddMonths(-1), CurrentPeriodEnd = due.AddYears(1) };
+        var period = new BillingPeriod { TenantId = _tenantId, SubscriptionId = subscription.Id,
+            PlanDefinitionId = next.Id, Cycle = BillingCycle.Annual, StartAt = due, EndAt = due.AddYears(1),
+            TotalAmount = 300m };
+        period.MarkPaid(now);
+        context.AddRange(current, next, subscription, period);
+        await context.SaveChangesAsync();
+
+        var result = await new GetCurrentBillingSubscriptionQueryHandler(context)
+            .Handle(new GetCurrentBillingSubscriptionQuery(), CancellationToken.None);
+
+        result.Plan.Should().Be("Current");
+        result.BillingCycle.Should().Be("Monthly");
+        result.NextRenewalAt.Should().Be(period.EndAt);
+        result.NextRenewalAmount.Should().Be(300m);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(300)]
+    public async Task Scheduled_next_period_displays_the_confirmed_price(decimal nextAmount)
+    {
+        await using var context = _db.CreateContext();
+        var due = DateTime.UtcNow.AddDays(10);
+        var current = new PlanDefinition { Name = "Current", Tier = PlanTier.Professional, MonthlyPrice = 50m };
+        var target = new PlanDefinition { Name = "Next", Tier = nextAmount == 0m ? PlanTier.Free : PlanTier.Standard,
+            AnnualPrice = nextAmount };
+        var subscription = new Subscription { TenantId = _tenantId, PlanDefinitionId = current.Id,
+            Status = SubscriptionStatus.Active, BillingCycle = BillingCycle.Monthly,
+            CurrentPeriodStart = due.AddMonths(-1), CurrentPeriodEnd = due };
+        context.AddRange(current, target, subscription, new ScheduledSubscriptionChange { TenantId = _tenantId,
+            SubscriptionId = subscription.Id, Kind = ScheduledChangeKind.Downgrade, EffectiveAt = due,
+            TargetPlanDefinitionId = target.Id, TargetCycle = BillingCycle.Annual, QuotedNextPeriodAmount = nextAmount });
+        await context.SaveChangesAsync();
+
+        var result = await new GetCurrentBillingSubscriptionQueryHandler(context)
+            .Handle(new GetCurrentBillingSubscriptionQuery(), CancellationToken.None);
+
+        result.Plan.Should().Be("Current");
+        result.BillingCycle.Should().Be("Monthly");
+        result.NextRenewalAt.Should().Be(due);
+        result.NextRenewalAmount.Should().Be(nextAmount);
+    }
+
     [Fact]
     public async Task Plans_and_subscription_expose_limits_features_and_usage()
     {

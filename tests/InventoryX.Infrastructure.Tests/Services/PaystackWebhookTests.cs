@@ -16,6 +16,23 @@ namespace InventoryX.Infrastructure.Tests.Services;
 public sealed class PaystackWebhookTests
 {
     [Fact]
+    public async Task Durable_inbox_does_not_store_authorizations_or_customer_details()
+    {
+        await using var connection = new SqliteConnection("DataSource=:memory:;Foreign Keys=False");
+        await connection.OpenAsync();
+        var tenant = new TestTenantContext();
+        await using var context = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(connection).Options, tenant);
+        await context.Database.EnsureCreatedAsync();
+        var processor = new PaystackWebhookProcessor(context, Options.Create(new PaystackOptions { SecretKey = "sk_test_unused" }), new FakeInvoiceService());
+        const string payload = """{"event":"charge.success","data":{"id":22,"reference":"safe-reference","amount":100,"currency":"GHS","authorization":{"authorization_code":"AUTH_private","last4":"4242"},"customer":{"email":"owner-private@example.com"},"metadata":{"phone":"0551234567"}}}""";
+        await processor.EnqueueAsync(payload, PaystackSignatureMode.LegacySecret);
+        var inbox = await context.PaystackEventInbox.SingleAsync();
+        inbox.Payload.Should().Contain("safe-reference").And.Contain("charge.success")
+            .And.NotContain("AUTH_private").And.NotContain("0551234567").And.NotContain("owner-private@example.com").And.NotContain("4242");
+        inbox.PayloadHash.Should().HaveLength(64);
+    }
+
+    [Fact]
     public async Task Ingress_persists_signed_event_before_provider_verification_and_worker_settles_it()
     {
         await using var connection = new SqliteConnection("DataSource=:memory:;Foreign Keys=False");
@@ -66,8 +83,8 @@ public sealed class PaystackWebhookTests
             .Status.Should().Be(PaystackEventStatus.Processed);
         (await context.PaymentIntents.IgnoreQueryFilters().SingleAsync()).Status.Should().Be(PaymentIntentStatus.Succeeded);
         (await context.BillingInvoices.IgnoreQueryFilters().CountAsync()).Should().Be(1);
-        method.Status.Should().Be(PaymentMethodStatus.Invalid);
-        subscription.CurrentPaymentMethodId.Should().BeNull();
+        (await context.PaymentMethods.SingleAsync()).Status.Should().Be(PaymentMethodStatus.Invalid);
+        (await context.Subscriptions.SingleAsync()).CurrentPaymentMethodId.Should().BeNull();
         (await processor.EnqueueAsync(payload, PaystackSignatureMode.LegacySecret)).AlreadyProcessed.Should().BeTrue();
     }
 
@@ -155,7 +172,7 @@ public sealed class PaystackWebhookTests
             .UseSqlite(connection).Options, tenantContext);
         await context.Database.EnsureCreatedAsync();
         var tenantId = Guid.NewGuid();
-        var start = new DateTime(2026, 11, 1, 0, 0, 0, DateTimeKind.Utc);
+        var start = DateTime.UtcNow.Date;
         var subscription = new Subscription { TenantId = tenantId, Status = SubscriptionStatus.Trialing };
         var period = new BillingPeriod
         {
@@ -195,6 +212,58 @@ public sealed class PaystackWebhookTests
         await processor.ProcessAsync("""{"id":"right-amount","event":"charge.success","data":{"reference":"initial-reference","amount":3000,"currency":"GHS"}}""");
         (await context.PaymentIntents.IgnoreQueryFilters().SingleAsync()).Status.Should().Be(PaymentIntentStatus.Succeeded);
         (await context.BillingInvoices.IgnoreQueryFilters().CountAsync()).Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Verified_failed_renewal_starts_fixed_grace_notices_and_preserves_existing_method(bool withoutWebhook)
+    {
+        using var db = new InventoryX.Common.Tests.TestDb(Guid.NewGuid());
+        await using var context = db.CreateContext();
+        var tenantId = db.TenantContext.TenantId!.Value;
+        var due = DateTime.UtcNow.AddHours(-2);
+        var plan = new PlanDefinition { Name = "Paid", MonthlyPrice = 30m };
+        var method = new PaymentMethod { TenantId = tenantId, Kind = PaymentMethodKind.Card,
+            EncryptedAuthorizationCode = "v1:AUTH_existing", MaskedIdentifier = "**** 4242" };
+        method.Activate(due.AddMonths(-1));
+        var subscription = new Subscription { TenantId = tenantId, PlanDefinitionId = plan.Id,
+            Status = SubscriptionStatus.Active, CurrentPaymentMethodId = method.Id,
+            BillingAnchor = due.AddMonths(-1), CurrentPeriodStart = due.AddMonths(-1), CurrentPeriodEnd = due };
+        var period = new BillingPeriod { TenantId = tenantId, SubscriptionId = subscription.Id, PlanDefinitionId = plan.Id,
+            StartAt = due, EndAt = due.AddMonths(1), BaseAmount = 30m, TotalAmount = 30m };
+        var intent = new PaymentIntent { TenantId = tenantId, SubscriptionId = subscription.Id,
+            BillingPeriodId = period.Id, Purpose = PaymentIntentPurpose.Renewal, BaseAmount = 30m,
+            TotalAmount = 30m, IdempotencyKey = "renewal-failure" };
+        var attempt = new PaymentAttempt { TenantId = tenantId, PaymentIntentId = intent.Id,
+            PaymentMethodId = method.Id, Reference = "renewal-failure-ref", Amount = 30m,
+            InitiatedAt = due, CreatedAt = due };
+        attempt.MarkUnknown();
+        context.AddRange(new Tenant { Id = tenantId, Name = "Shop", BillingEmail = "OWNER@example.com" },
+            new InventoryX.Domain.Models.User { Id = "owner", TenantId = tenantId, IsOwner = true, Email = "owner@example.com" },
+            plan, method, subscription, period, intent, attempt);
+        await InventoryX.Application.Services.BillingCollectionReservation.AcquireAsync(context, intent, default);
+        await context.SaveChangesAsync();
+        var gateway = new FakePaymentGateway { Result = new PaymentVerificationResult(attempt.Reference, "failed", 30m, "GHS", null, null) };
+        var processor = new PaystackWebhookProcessor(context, Options.Create(new PaystackOptions()), new FakeInvoiceService(),
+            gateway, db.TenantContext, new BillingSettlementService(context, db.TenantContext));
+        if (!withoutWebhook)
+            await processor.EnqueueAsync("""{"id":"renewal-failure","event":"charge.failed","data":{"reference":"renewal-failure-ref"}}""", PaystackSignatureMode.LegacySecret);
+        await processor.ReconcilePendingAsync();
+        subscription = await context.Subscriptions.SingleAsync();
+        subscription.Status.Should().Be(SubscriptionStatus.PastDue);
+        subscription.GraceExpiresAt.Should().Be(due.AddDays(7));
+        (await context.PaymentMethods.SingleAsync()).Status.Should().Be(PaymentMethodStatus.Active);
+        (await context.PaymentAttempts.SingleAsync()).Status.Should().Be(PaymentAttemptStatus.Failed);
+        (await context.BillingIdempotencyRecords.CountAsync()).Should().Be(0);
+        (await context.Notifications.CountAsync()).Should().Be(1);
+        var emails = await context.OutboxMessages.Where(m => m.Type == InventoryX.Infrastructure.BackgroundJobs.EmailOutbox.HtmlType).ToListAsync();
+        emails.Should().ContainSingle();
+        InventoryX.Infrastructure.BackgroundJobs.EmailOutbox.Deserialize(emails[0]).HtmlBody.Should()
+            .Contain("30").And.Contain("GHS").And.Contain("/settings/billing");
+        await processor.ReconcilePendingAsync();
+        (await context.Notifications.CountAsync()).Should().Be(1);
+        subscription.GraceExpiresAt.Should().Be(due.AddDays(7));
     }
 
     private sealed class FakeInvoiceService : IBillingInvoiceService

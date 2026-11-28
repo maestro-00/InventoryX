@@ -90,9 +90,9 @@ public sealed class BillingLedgerTests
             Amount = 50m, Currency = "GHS", Status = PaymentAttemptStatus.Unknown,
         };
         var confirmedAt = start.AddDays(2);
-        SubscriptionStateMachine.SettleVerifiedPayment(subscription, period, intent, attempt, 50m, "GHS", confirmedAt)
+        SubscriptionStateMachine.SettleVerifiedPayment(subscription, period, intent, attempt, 50m, "GHS", confirmedAt, confirmedAt)
             .Should().BeTrue();
-        SubscriptionStateMachine.SettleVerifiedPayment(subscription, period, intent, attempt, 50m, "GHS", confirmedAt.AddMinutes(1))
+        SubscriptionStateMachine.SettleVerifiedPayment(subscription, period, intent, attempt, 50m, "GHS", confirmedAt.AddMinutes(1), confirmedAt.AddMinutes(1))
             .Should().BeFalse();
         intent.SettledAt.Should().Be(confirmedAt);
         period.PaidAt.Should().Be(confirmedAt);
@@ -121,7 +121,7 @@ public sealed class BillingLedgerTests
             TenantId = tenantId, PaymentIntentId = intent.Id, Reference = "wrong-amount", Amount = 50m,
         };
         FluentActions.Invoking(() => SubscriptionStateMachine.SettleVerifiedPayment(
-                subscription, period, intent, attempt, 49m, "GHS", DateTime.UtcNow))
+                subscription, period, intent, attempt, 49m, "GHS", DateTime.UtcNow, DateTime.UtcNow))
             .Should().Throw<InvalidOperationException>();
         intent.Status.Should().Be(PaymentIntentStatus.Pending);
         period.Status.Should().Be(BillingPeriodStatus.Pending);
@@ -157,7 +157,7 @@ public sealed class BillingLedgerTests
         {
             TenantId = tenantId, PaymentIntentId = intent.Id, Reference = "upgrade-reference", Amount = 20m,
         };
-        SubscriptionStateMachine.SettleVerifiedPayment(subscription, period, intent, attempt, 20m, "GHS", start.AddDays(15))
+        SubscriptionStateMachine.SettleVerifiedPayment(subscription, period, intent, attempt, 20m, "GHS", start.AddDays(15), start.AddDays(15))
             .Should().BeTrue();
         subscription.PlanDefinitionId.Should().Be(upgradedPlan);
         subscription.BillingAnchor.Should().Be(start);
@@ -193,7 +193,7 @@ public sealed class BillingLedgerTests
         };
 
         SubscriptionStateMachine.SettleVerifiedPayment(subscription, current, intent, attempt,
-            50m, "GHS", currentStart.AddDays(1)).Should().BeTrue();
+            50m, "GHS", currentStart.AddDays(1), currentStart.AddDays(1)).Should().BeTrue();
 
         subscription.CurrentPeriodStart.Should().Be(currentStart);
         subscription.CurrentPeriodEnd.Should().Be(currentEnd);

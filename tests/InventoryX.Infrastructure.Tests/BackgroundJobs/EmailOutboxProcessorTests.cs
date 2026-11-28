@@ -120,6 +120,7 @@ public sealed class EmailOutboxProcessorTests : IDisposable
         };
         context.PlanDefinitions.Add(plan);
         context.Subscriptions.Add(subscription);
+        context.Users.Add(new InventoryX.Domain.Models.User { Id = "retention-owner", TenantId = _tenantId, IsOwner = true, Email = "owner@example.com" });
         context.OutboxMessages.Add(EmailOutbox.Html(_tenantId,
             $"billing:retention-warning:{subscription.Id:N}:{subscription.PurgeAt:O}",
             "owner@example.com", "Retention", "export", now));
@@ -129,6 +130,63 @@ public sealed class EmailOutboxProcessorTests : IDisposable
             CancellationToken.None);
 
         (await context.Subscriptions.SingleAsync()).RetentionWarningAcceptedAt.Should().Be(now);
+    }
+
+    [Theory]
+    [InlineData("contact@example.com", false)]
+    [InlineData("owner@example.com", true)]
+    public async Task Retention_acceptance_requires_the_current_deadline_warning_to_the_owner(string recipient, bool staleDeadline)
+    {
+        var now = DateTime.UtcNow;
+        await using var context = _db.CreateContext();
+        var plan = new InventoryX.Domain.Models.Tenancy.PlanDefinition { Name = "Paid" };
+        var subscription = new InventoryX.Domain.Models.Tenancy.Subscription { TenantId = _tenantId,
+            PlanDefinitionId = plan.Id, Status = InventoryX.Domain.Models.Tenancy.SubscriptionStatus.PurgePending, PurgeAt = now.AddDays(8) };
+        var warningDeadline = staleDeadline ? now.AddDays(2) : subscription.PurgeAt!.Value;
+        context.AddRange(plan, subscription, new InventoryX.Domain.Models.User { Id = "warning-owner", TenantId = _tenantId,
+            IsOwner = true, Email = "owner@example.com" }, EmailOutbox.Html(_tenantId,
+            $"billing:retention-warning:{subscription.Id:N}:{warningDeadline:O}", recipient, "Retention", "Export", now));
+        await context.SaveChangesAsync();
+        await Processor(context, new RecordingEmailSender()).ProcessBatchAsync("instance", now, CancellationToken.None);
+        (await context.Subscriptions.SingleAsync()).RetentionWarningAcceptedAt.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(System.Net.HttpStatusCode.BadRequest)]
+    [InlineData(System.Net.HttpStatusCode.TooManyRequests)]
+    [InlineData(System.Net.HttpStatusCode.InternalServerError)]
+    public async Task Provider_rejected_warning_is_not_accepted_and_can_retry(System.Net.HttpStatusCode rejection)
+    {
+        var now = DateTime.UtcNow;
+        await using var context = _db.CreateContext();
+        var plan = new InventoryX.Domain.Models.Tenancy.PlanDefinition { Name = "Paid" };
+        var subscription = new InventoryX.Domain.Models.Tenancy.Subscription { TenantId = _tenantId,
+            PlanDefinitionId = plan.Id, Status = InventoryX.Domain.Models.Tenancy.SubscriptionStatus.PurgePending,
+            PurgeAt = now.AddDays(8) };
+        context.AddRange(plan, subscription, new InventoryX.Domain.Models.User { Id = "warning-recipient",
+            TenantId = _tenantId, IsOwner = true, Email = "owner@example.com" }, EmailOutbox.Html(_tenantId,
+            $"billing:retention-warning:{subscription.Id:N}:{subscription.PurgeAt:O}",
+            "owner@example.com", "Retention", "Export", now));
+        await context.SaveChangesAsync();
+        var provider = new Mock<SendGrid.ISendGridClient>();
+        provider.SetupSequence(x => x.SendEmailAsync(It.IsAny<SendGrid.Helpers.Mail.SendGridMessage>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SendGrid.Response(rejection, new StringContent("private body"), null))
+            .ReturnsAsync(new SendGrid.Response(System.Net.HttpStatusCode.Accepted, new StringContent(""), null));
+        var sender = new InventoryX.Infrastructure.Services.EmailSender(
+            Microsoft.Extensions.Options.Options.Create(new InventoryX.Application.Options.AuthMessageSenderOptions { SendGridKey = "test-key" }),
+            NullLogger<InventoryX.Infrastructure.Services.EmailSender>.Instance, provider.Object);
+        var processor = Processor(context, sender);
+
+        await processor.ProcessBatchAsync("instance", now, CancellationToken.None);
+
+        var warning = await context.OutboxMessages.SingleAsync();
+        warning.ProcessedAt.Should().BeNull();
+        warning.AttemptCount.Should().Be(1);
+        warning.LastError.Should().NotContain("private body");
+        (await context.Subscriptions.SingleAsync()).RetentionWarningAcceptedAt.Should().BeNull();
+        await processor.ProcessBatchAsync("instance", now.AddMinutes(2), CancellationToken.None);
+        (await context.OutboxMessages.SingleAsync()).ProcessedAt.Should().Be(now.AddMinutes(2));
+        (await context.Subscriptions.SingleAsync()).RetentionWarningAcceptedAt.Should().Be(now.AddMinutes(2));
     }
 
     private static EmailOutboxProcessor Processor(

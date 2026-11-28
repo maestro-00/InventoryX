@@ -1,5 +1,6 @@
 using FluentAssertions;
 using InventoryX.Application.Services.IServices;
+using InventoryX.Application.Services;
 using InventoryX.Domain.Models.Tenancy;
 using InventoryX.Infrastructure.Data;
 using InventoryX.Infrastructure.Services;
@@ -10,6 +11,35 @@ namespace InventoryX.Infrastructure.Tests.Services;
 
 public sealed class BillingSettlementTests
 {
+    [Fact]
+    public async Task A_stale_grace_worker_cannot_overwrite_verified_recovery_state()
+    {
+        await using var connection = new SqliteConnection("DataSource=:memory:;Foreign Keys=False");
+        await connection.OpenAsync();
+        var tenant = new TestTenantContext { TenantId = Guid.NewGuid(), UserId = "owner" };
+        var options = new DbContextOptionsBuilder<AppDbContext>().UseSqlite(connection)
+            .AddInterceptors(new TenantSaveChangesInterceptor(tenant)).Options;
+        await using var context = new AppDbContext(options, tenant);
+        await context.Database.EnsureCreatedAsync();
+        var due = DateTime.UtcNow.AddDays(-10);
+        var subscription = new Subscription { TenantId = tenant.TenantId!.Value, Status = SubscriptionStatus.PastDue,
+            CurrentPeriodStart = due.AddMonths(-1), CurrentPeriodEnd = due, GraceExpiresAt = due.AddDays(7) };
+        var period = new BillingPeriod { TenantId = subscription.TenantId, SubscriptionId = subscription.Id,
+            StartAt = due, EndAt = due.AddMonths(1), TotalAmount = 30m };
+        var intent = new PaymentIntent { TenantId = subscription.TenantId, SubscriptionId = subscription.Id,
+            BillingPeriodId = period.Id, Purpose = PaymentIntentPurpose.Recovery, TotalAmount = 30m, IdempotencyKey = "race-recovery" };
+        var attempt = new PaymentAttempt { TenantId = subscription.TenantId, PaymentIntentId = intent.Id,
+            Reference = "race-recovery-ref", Amount = 30m };
+        context.AddRange(new Tenant { Id = subscription.TenantId, Name = "Recovering shop" }, subscription, period, intent, attempt);
+        await context.SaveChangesAsync();
+        await using var staleContext = new AppDbContext(options, tenant);
+        var stale = await staleContext.Subscriptions.SingleAsync();
+        await new BillingSettlementService(context, tenant).SettleAsync(attempt.Reference, 30m, "GHS", DateTime.UtcNow);
+        SubscriptionStateMachine.ExhaustGrace(stale, DateTime.UtcNow);
+        await FluentActions.Invoking(() => staleContext.SaveChangesAsync()).Should().ThrowAsync<DbUpdateConcurrencyException>();
+        (await context.Subscriptions.AsNoTracking().SingleAsync()).Status.Should().Be(SubscriptionStatus.Active);
+    }
+
     [Fact]
     public async Task Verified_replacement_retires_old_card_only_after_new_method_is_confirmed()
     {
@@ -97,7 +127,7 @@ public sealed class BillingSettlementTests
         var options = new DbContextOptionsBuilder<AppDbContext>().UseSqlite(connection).Options;
         await using var context = new AppDbContext(options, tenant);
         await context.Database.EnsureCreatedAsync();
-        var start = new DateTime(2026, 11, 1, 0, 0, 0, DateTimeKind.Utc);
+        var start = DateTime.UtcNow.Date;
         var subscription = new Subscription { TenantId = tenant.TenantId!.Value, Status = SubscriptionStatus.PastDue };
         var period = new BillingPeriod
         {

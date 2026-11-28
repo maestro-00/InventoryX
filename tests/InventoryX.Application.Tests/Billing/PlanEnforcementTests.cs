@@ -83,5 +83,50 @@ public sealed class PlanEnforcementTests : IDisposable
             .Should().NotBeNull("export and billing commands must remain usable in ReadOnly state");
     }
 
+    [Theory]
+    [InlineData(SubscriptionStatus.Cancelled)]
+    [InlineData(SubscriptionStatus.PurgePending)]
+    public async Task Retained_cancelled_accounts_reject_paid_mutations(SubscriptionStatus status)
+    {
+        await using var context = _db.CreateContext();
+        var plan = new PlanDefinition { Name = "Standard", Tier = PlanTier.Standard };
+        context.AddRange(plan, new Subscription { PlanDefinitionId = plan.Id, Status = status });
+        await context.SaveChangesAsync();
+        await FluentActions.Invoking(() => new PlanEnforcer(context, _db.TenantContext).EnsureWritableAsync())
+            .Should().ThrowAsync<PlanLimitException>();
+    }
+
+    [Fact]
+    public async Task Cancelled_plan_blocks_write_pipeline_and_permits_export_exemption()
+    {
+        await using var context = _db.CreateContext();
+        var plan = new PlanDefinition { Name = "Standard", Tier = PlanTier.Standard };
+        context.AddRange(plan, new Subscription { PlanDefinitionId = plan.Id, Status = SubscriptionStatus.Cancelled });
+        await context.SaveChangesAsync();
+        var enforcer = new PlanEnforcer(context, _db.TenantContext);
+        var write = new InventoryX.Application.Behaviors.PlanEnforcementBehavior<PaidMutation, bool>(enforcer);
+        var called = false;
+        await FluentActions.Invoking(() => write.Handle(new PaidMutation(), _ => { called = true; return Task.FromResult(true); }, CancellationToken.None))
+            .Should().ThrowAsync<PlanLimitException>();
+        called.Should().BeFalse();
+        var export = new InventoryX.Application.Behaviors.PlanEnforcementBehavior<RetainedExport, bool>(enforcer);
+        (await export.Handle(new RetainedExport(), _ => Task.FromResult(true), CancellationToken.None)).Should().BeTrue();
+    }
+    private sealed record PaidMutation : InventoryX.Application.Behaviors.ITenantWriteCommand;
+    private sealed record RetainedExport : InventoryX.Application.Behaviors.IReadOnlyWriteExemptCommand;
+
+    [Fact]
+    public async Task Active_cancellation_blocks_writes_at_paid_through_without_a_worker()
+    {
+        await using var context = _db.CreateContext();
+        var plan = new PlanDefinition { Name = "Standard", Tier = PlanTier.Standard };
+        var deadline = DateTime.UtcNow.AddSeconds(-1);
+        context.AddRange(plan, new Subscription { PlanDefinitionId = plan.Id, Status = SubscriptionStatus.Active,
+            CurrentPeriodEnd = deadline, CancelledAt = deadline });
+        await context.SaveChangesAsync();
+        await FluentActions.Invoking(() => new PlanEnforcer(context, _db.TenantContext).EnsureWritableAsync())
+            .Should().ThrowAsync<PlanLimitException>();
+    }
+
     public void Dispose() => _db.Dispose();
 }

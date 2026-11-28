@@ -20,11 +20,13 @@ public sealed class PaymentMethodTests : IDisposable
         _db.TenantContext.Role = "Owner";
     }
 
-    [Fact]
-    public async Task Mobile_money_replacement_preserves_active_method_until_verified()
+    [Theory]
+    [InlineData("GHS")]
+    [InlineData("USD")]
+    public async Task Mobile_money_replacement_preserves_active_method_until_verified(string inventoryCurrency)
     {
         await using var context = _db.CreateContext();
-        var tenant = new Tenant { Id = _tenantId, Name = "Shop", BillingEmail = "owner@example.com" };
+        var tenant = new Tenant { Id = _tenantId, Name = "Shop", BillingEmail = "owner@example.com", Currency = inventoryCurrency };
         var plan = new PlanDefinition { Name = "Standard", Tier = PlanTier.Standard, MonthlyPrice = 199m };
         context.AddRange(tenant, plan);
         var activeMethod = new PaymentMethod
@@ -64,6 +66,9 @@ public sealed class PaymentMethodTests : IDisposable
 
         result.Status.Should().Be("awaiting_approval");
         result.Amount.Should().Be(1m);
+        result.Currency.Should().Be("GHS");
+        (await context.PaymentIntents.SingleAsync()).Currency.Should().Be("GHS");
+        (await context.PaymentAttempts.SingleAsync()).Currency.Should().Be("GHS");
         var subscription = await context.Subscriptions.SingleAsync();
         subscription.CurrentPaymentMethodId.Should().Be(activeMethod.Id);
         subscription.PaymentProvider.Should().Be("telecel");
