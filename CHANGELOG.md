@@ -7,7 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Billing safety fixes
+
+- Billing mail acceptance now rejects unsuccessful SendGrid responses before recording delivery or retention-warning acceptance; the adapter lives in Infrastructure. Cycle switches use their effective renewal boundary, and renewal snapshots use published GHS prices independently of inventory currency.
+- Preserve current access when historical payments settle, isolate rejected inbox outcomes, and discard rolled-back worker state. Recover through a verified saved card or resumable hosted checkout with displayed-price validation and stable action replay.
+- Collect scheduled renewal amounts from confirmed terms, preserve current plan benefits until prepaid coverage starts, and align cancellation with confirmed paid-through coverage.
+- Serialize collection across request keys, reconcile unknown attempts without a webhook, and reject stale billing writes after verified recovery.
+- Record safe billing state audits and redact legacy method-command payloads; issue owner-specific retention warnings and consume eligible purge requests transactionally behind the disabled-by-default `Billing:EnablePurging` flag.
+- Route upgrades through quote-bound payment intents and verified settlement; preserve paid periods, require payment after cancellation, block retained-account writes, and recover only the current anchored period. Queue deduplicated owner/contact failure, retry, lock, and receipt notices.
+
 ### Added
+
+- Complete owner-only v2 subscription billing flows with durable payment intents,
+  Paystack webhook reconciliation, grace/recovery state, invoices, and retention gates.
 - `GET /api/v1/shifts` and `GET /api/v1/registers/{id}/shifts` so a POS can list and resume an open shift.
 - `GET /api/v1/transfers` (paged), `PATCH /api/v1/registers/{id}`, and `PATCH /api/v1/suppliers/{id}` to match Cycle 1 contracts.
 - Paged list envelopes for `GET /users`, `GET /suppliers`, and `GET /billing/invoices`.
@@ -40,6 +52,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Removed
 
 ### Fixed
+
+- Fixed startup dependency validation for the billing recovery handler by using the payment-intent handler's registered MediatR interface.
+- Stop API startup when database migration or seeding fails, so billing workers cannot query tables that have not been created.
+- Load the API's app settings and user secrets in the EF design-time context factory so database commands target the configured database.
+- Add the missing billing quote proration column migration and remove duplicate quote metadata operations from the following migration.
 
 ### Security
 - Enforced tenant query/write isolation, account lockout, auth/webhook rate limits, security headers, and webhook replay protection.

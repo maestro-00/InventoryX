@@ -16,6 +16,7 @@ namespace InventoryX.Application.Services.IServices
 
         /// <summary>Short-lived register-scoped token from a PIN exchange (FR-007).</summary>
         string CreateRegisterScopedToken(User user, Role? role, Guid registerId);
+        string CreateRegisterScopedToken(User user, Role? role, Guid registerId, DateTime authorizationExpiresAt);
 
         /// <summary>Validates a refresh token and returns the user id it was issued to, or null.</summary>
         string? ValidateRefreshToken(string refreshToken);

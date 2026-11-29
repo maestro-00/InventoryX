@@ -3,6 +3,7 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using InventoryX.Application.Options;
+using InventoryX.Application.Exceptions;
 using InventoryX.Application.Services.IServices;
 using InventoryX.Domain.Models;
 using InventoryX.Domain.Models.Tenancy;
@@ -33,12 +34,24 @@ namespace InventoryX.Infrastructure.Services
             return new TokenPair(accessToken, accessExpiry, refreshToken, refreshExpiry);
         }
 
-        public string CreateRegisterScopedToken(User user, Role? role, Guid registerId)
+        public string CreateRegisterScopedToken(User user, Role? role, Guid registerId) =>
+            CreateRegisterToken(user, role, registerId, null);
+
+        public string CreateRegisterScopedToken(User user, Role? role, Guid registerId, DateTime authorizationExpiresAt) =>
+            CreateRegisterToken(user, role, registerId, authorizationExpiresAt);
+
+        private string CreateRegisterToken(User user, Role? role, Guid registerId, DateTime? authorizationExpiresAt)
         {
+            var now = DateTime.UtcNow;
+            var expiresAt = now.AddMinutes(_options.RegisterTokenMinutes);
+            if (authorizationExpiresAt is { } deadline && deadline < expiresAt)
+                expiresAt = DateTime.SpecifyKind(deadline, DateTimeKind.Utc);
+            if (expiresAt <= now)
+                throw new PlanLimitException("Offline paid authorization has expired.", "The owner can repair billing at /settings/billing.");
             var claims = BuildClaims(user, role);
             claims.Add(new Claim("register_id", registerId.ToString()));
             claims.Add(new Claim("token_scope", "register"));
-            return CreateToken(claims, DateTime.UtcNow.AddMinutes(_options.RegisterTokenMinutes));
+            return CreateToken(claims, expiresAt);
         }
 
         public string? ValidateRefreshToken(string refreshToken) =>

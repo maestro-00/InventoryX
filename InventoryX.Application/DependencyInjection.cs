@@ -24,13 +24,12 @@ public static class DependencyInjection
         // Pipeline order: validation → plan enforcement → audit → handler
         services.AddTransient(typeof(IPipelineBehavior<,>), typeof(ValidationBehavior<,>));
         services.AddTransient(typeof(IPipelineBehavior<,>), typeof(PlanEnforcementBehavior<,>));
+        services.AddTransient(typeof(IPipelineBehavior<,>), typeof(BillingIdempotencyBehavior<,>));
         services.AddTransient(typeof(IPipelineBehavior<,>), typeof(AuditBehavior<,>));
 
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<IPosAccess, PosAccess>();
         services.AddScoped<ITaxCalculator, TaxCalculator>();
-        services.AddTransient<IEmailSender, EmailSender>();
-        services.AddTransient<IAttachmentEmailSender, EmailSender>();
         services.Configure<AuthMessageSenderOptions>(configuration);
         services.Configure<AuthOptions>(configuration.GetSection("Frontend"));
         services.AddHttpContextAccessor();

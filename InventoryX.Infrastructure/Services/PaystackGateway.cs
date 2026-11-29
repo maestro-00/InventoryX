@@ -9,13 +9,14 @@ using Microsoft.Extensions.Options;
 
 namespace InventoryX.Infrastructure.Services;
 
-public sealed class PaystackGateway(HttpClient httpClient, IOptions<PaystackOptions> options) : IPaymentGateway
+public sealed class PaystackGateway(HttpClient httpClient, IOptions<PaystackOptions> options, IOptions<BillingRolloutOptions>? rollout = null) : IPaymentGateway
 {
     private readonly PaystackOptions _options = options.Value;
 
     public async Task<PaymentInitializationResult> InitializeAuthorizationAsync(
         PaymentInitializationRequest request, CancellationToken cancellationToken = default)
     {
+        (rollout?.Value ?? new BillingRolloutOptions()).EnsureCollectionEnabled();
         var channel = NormalizeChannel(request.Channel);
         var response = await SendAsync(HttpMethod.Post, "transaction/initialize", new
         {
@@ -35,6 +36,7 @@ public sealed class PaystackGateway(HttpClient httpClient, IOptions<PaystackOpti
 
     public async Task<PaymentChargeResult> ChargeAsync(PaymentChargeRequest request, CancellationToken cancellationToken = default)
     {
+        (rollout?.Value ?? new BillingRolloutOptions()).EnsureCollectionEnabled();
         JsonElement response;
         if (!string.IsNullOrWhiteSpace(request.AuthorizationCode))
         {
@@ -66,14 +68,41 @@ public sealed class PaystackGateway(HttpClient httpClient, IOptions<PaystackOpti
         var response = await SendAsync(HttpMethod.Get, $"transaction/verify/{Uri.EscapeDataString(reference)}", null, cancellationToken);
         var data = response.GetProperty("data");
         string? authorizationCode = null;
-        if (data.TryGetProperty("authorization", out var authorization) &&
-            authorization.TryGetProperty("authorization_code", out var code)) authorizationCode = code.GetString();
+        string? cardBrand = null;
+        string? cardLast4 = null;
+        int? expiryMonth = null;
+        int? expiryYear = null;
+        if (string.Equals(data.GetProperty("status").GetString(), "success", StringComparison.OrdinalIgnoreCase) &&
+            data.TryGetProperty("authorization", out var authorization) &&
+            authorization.ValueKind == JsonValueKind.Object &&
+            authorization.TryGetProperty("channel", out var verifiedChannel) &&
+            string.Equals(verifiedChannel.GetString(), "card", StringComparison.OrdinalIgnoreCase) &&
+            authorization.TryGetProperty("reusable", out var reusable) && reusable.ValueKind == JsonValueKind.True &&
+            authorization.TryGetProperty("authorization_code", out var code))
+        {
+            authorizationCode = code.GetString();
+            cardBrand = authorization.TryGetProperty("brand", out var brand) ? brand.GetString() : null;
+            cardLast4 = authorization.TryGetProperty("last4", out var last4) ? last4.GetString() : null;
+            expiryMonth = OptionalInteger(authorization, "exp_month");
+            expiryYear = OptionalInteger(authorization, "exp_year");
+        }
         DateTime? paidAt = data.TryGetProperty("paid_at", out var paid) && paid.ValueKind == JsonValueKind.String
             ? paid.GetDateTime() : null;
         return new PaymentVerificationResult(
             data.GetProperty("reference").GetString()!, data.GetProperty("status").GetString()!,
             data.GetProperty("amount").GetInt64() / 100m, data.GetProperty("currency").GetString()!,
-            authorizationCode, paidAt);
+            authorizationCode, paidAt, cardBrand, cardLast4, expiryMonth, expiryYear);
+    }
+
+    private static int? OptionalInteger(JsonElement element, string property)
+    {
+        if (!element.TryGetProperty(property, out var value)) return null;
+        return value.ValueKind switch
+        {
+            JsonValueKind.Number when value.TryGetInt32(out var number) => number,
+            JsonValueKind.String when int.TryParse(value.GetString(), out var number) => number,
+            _ => null,
+        };
     }
 
     private async Task<JsonElement> SendAsync(HttpMethod method, string path, object? body, CancellationToken cancellationToken)
@@ -85,11 +114,11 @@ public sealed class PaystackGateway(HttpClient httpClient, IOptions<PaystackOpti
         using var response = await httpClient.SendAsync(message, cancellationToken);
         var payload = await response.Content.ReadAsStringAsync(cancellationToken);
         if (!response.IsSuccessStatusCode)
-            throw new CustomException($"Paystack request failed ({(int)response.StatusCode}): {payload}", 502);
+            throw new CustomException($"Paystack could not complete the request ({(int)response.StatusCode}). Check payment status before retrying, or contact support.", 502);
         using var document = JsonDocument.Parse(payload);
         var root = document.RootElement.Clone();
         if (!root.TryGetProperty("status", out var status) || !status.GetBoolean())
-            throw new CustomException(root.TryGetProperty("message", out var detail) ? detail.GetString() ?? "Paystack request failed." : "Paystack request failed.", 502);
+            throw new CustomException("Paystack could not confirm the payment request. Check payment status before retrying, or contact support.", 502);
         return root;
     }
 
@@ -110,7 +139,7 @@ public sealed class PaystackGateway(HttpClient httpClient, IOptions<PaystackOpti
     {
         "mtn" => "mtn",
         "telecel" or "vodafone" or "vod" => "vod",
-        "at" or "airteltigo" or "tgo" => "tgo",
+        "at" or "airteltigo" or "atl" or "tgo" => "atl",
         _ => throw new FluentValidation.ValidationException("Mobile money provider must be mtn, telecel, or at."),
     };
 }

@@ -65,13 +65,23 @@ public sealed class ExchangeRegisterPinCommandHandler(
             await context.SaveChangesAsync(cancellationToken);
             throw new FluentValidation.ValidationException("Invalid register PIN.");
         }
+        var subscription = await context.Subscriptions.SingleOrDefaultAsync(cancellationToken);
+        var now = DateTime.UtcNow;
+        if (subscription is not null && !SubscriptionAccessPolicy.CanPerformPaidMutations(subscription, now))
+            throw new PlanLimitException(SubscriptionAccessPolicy.WriteBlockReason(subscription, now)!,
+                "The owner can repair billing at /settings/billing.");
+        var authorizationDeadline = subscription is null ? null : SubscriptionAccessPolicy.AuthorizationDeadline(subscription);
+        if (authorizationDeadline <= now)
+            throw new PlanLimitException("Offline authorization has expired.", "Refresh billing before preparing this register.");
         pin.FailedAttempts = 0;
         pin.LockedUntil = null;
         var role = user.RoleId is Guid roleId
             ? await context.AppRoles.SingleOrDefaultAsync(r => r.Id == roleId, cancellationToken)
             : null;
         await context.SaveChangesAsync(cancellationToken);
-        return new RegisterPinExchangeResult(tokenService.CreateRegisterScopedToken(user, role, register.Id));
+        return new RegisterPinExchangeResult(authorizationDeadline is { } deadline
+            ? tokenService.CreateRegisterScopedToken(user, role, register.Id, deadline)
+            : tokenService.CreateRegisterScopedToken(user, role, register.Id));
     }
 
     private static bool AllowsLocation(string? scope, Guid locationId) =>

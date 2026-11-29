@@ -6,17 +6,19 @@ using Microsoft.AspNetCore.Identity.UI.Services;
 using SendGrid;
 using SendGrid.Helpers.Mail;
 
-namespace InventoryX.Application.Services;
+namespace InventoryX.Infrastructure.Services;
 
 public class EmailSender : IEmailSender, IAttachmentEmailSender
 {
     private readonly ILogger _logger;
+    private readonly ISendGridClient? _client;
 
     public EmailSender(IOptions<AuthMessageSenderOptions> optionsAccessor,
-        ILogger<EmailSender> logger)
+        ILogger<EmailSender> logger, ISendGridClient? client = null)
     {
         Options = optionsAccessor.Value;
         _logger = logger;
+        _client = client;
     }
 
     public AuthMessageSenderOptions Options { get; }
@@ -32,7 +34,7 @@ public class EmailSender : IEmailSender, IAttachmentEmailSender
 
     public async Task Execute(string apiKey, string subject, string message, string toEmail)
     {
-        var client = new SendGridClient(apiKey);
+        var client = _client ?? new SendGridClient(apiKey);
         var msg = new SendGridMessage()
         {
             From = new EmailAddress(Options.SenderEmail, Options.SenderName),
@@ -46,16 +48,16 @@ public class EmailSender : IEmailSender, IAttachmentEmailSender
         // See https://sendgrid.com/docs/User_Guide/Settings/tracking.html
         msg.SetClickTracking(false, false);
         var response = await client.SendEmailAsync(msg);
-        _logger.LogInformation(response.IsSuccessStatusCode
-            ? $"Email to {toEmail} queued successfully!"
-            : $"Failure Email to {toEmail}");
+        if (!response.IsSuccessStatusCode)
+            throw new InvalidOperationException($"Email delivery failed with status {(int)response.StatusCode}.");
+        _logger.LogInformation("Email accepted for delivery.");
     }
 
     public async Task SendAsync(string to, string subject, string htmlBody, string fileName, string contentType, byte[] content,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrEmpty(Options.SendGridKey)) throw new InvalidOperationException("SendGridKey is null or empty");
-        var client = new SendGridClient(Options.SendGridKey);
+        var client = _client ?? new SendGridClient(Options.SendGridKey);
         var message = new SendGridMessage
         {
             From = new EmailAddress(Options.SenderEmail, Options.SenderName), Subject = subject,

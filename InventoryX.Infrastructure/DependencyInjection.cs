@@ -14,6 +14,8 @@ public static class DependencyInjection
 {
     public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
     {
+        services.AddTransient<Microsoft.AspNetCore.Identity.UI.Services.IEmailSender, EmailSender>();
+        services.AddTransient<IAttachmentEmailSender, EmailSender>();
         services.AddMemoryCache();
         services.AddHttpContextAccessor();
 
@@ -22,26 +24,33 @@ public static class DependencyInjection
 
         services.AddDbContext<AppDbContext>((serviceProvider, options) =>
         {
-            options.UseNpgsql(
-                configuration.GetConnectionString("DefaultConnection"),
-                npgsql => npgsql.EnableRetryOnFailure(maxRetryCount: 3));
+            // Billing owns explicit transactions and may contact the payment provider inside
+            // them. EF's retrying strategy rejects those transactions, and retrying an entire
+            // billing command could issue the same external payment more than once.
+            options.UseNpgsql(configuration.GetConnectionString("DefaultConnection"));
             options.AddInterceptors(serviceProvider.GetRequiredService<TenantSaveChangesInterceptor>());
         });
         services.AddScoped<IAppDbContext>(sp => sp.GetRequiredService<AppDbContext>());
 
         services.Configure<JwtOptions>(configuration.GetSection(JwtOptions.SectionName));
         services.Configure<PaystackOptions>(configuration.GetSection(PaystackOptions.SectionName));
+        services.Configure<BillingRolloutOptions>(configuration.GetSection("Billing"));
+        services.AddSingleton<IBillingSecretProtector, BillingSecretProtector>();
         services.AddHttpClient<IPaymentGateway, PaystackGateway>((provider, client) =>
         {
             var settings = provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<PaystackOptions>>().Value;
             client.BaseAddress = new Uri(settings.BaseUrl);
         });
         services.AddScoped<PaystackWebhookProcessor>();
+        services.AddScoped<IBillingSettlementService, BillingSettlementService>();
         services.AddScoped<IBillingInvoiceService, InvoicePdfService>();
         services.AddScoped<IPurchaseOrderPdfService, PurchaseOrderPdfService>();
         services.AddScoped<IReportExportService, ReportExportService>();
         services.AddScoped<ITenantExportService, TenantExportService>();
         services.AddHostedService<BillingWorker>();
+        services.AddScoped<TenantPurgeProcessor>();
+        services.AddHostedService<TenantPurgeWorker>();
+        services.AddHostedService<PaystackInboxWorker>();
         services.AddScoped<EmailOutboxProcessor>();
         services.AddHostedService<EmailOutboxWorker>();
         services.AddHostedService<ReportScheduleWorker>();

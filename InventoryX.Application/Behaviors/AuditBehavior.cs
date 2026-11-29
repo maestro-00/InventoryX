@@ -21,7 +21,8 @@ namespace InventoryX.Application.Behaviors
                     audited.AuditEntityType,
                     audited.AuditEntityId,
                     before: null,
-                    after: request,
+                    after: audited.AuditAction.StartsWith("billing.", StringComparison.Ordinal)
+                        ? new { outcome = "accepted" } : request,
                     cancellationToken);
             }
 
