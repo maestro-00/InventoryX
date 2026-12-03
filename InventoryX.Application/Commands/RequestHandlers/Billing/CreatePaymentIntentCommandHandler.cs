@@ -45,10 +45,14 @@ public sealed class CreatePaymentIntentCommandHandler(
             cancellationToken) ?? throw new ConflictException("The selected plan is no longer published.");
         var subscription = await context.Subscriptions.Include(s => s.Plan)
             .SingleAsync(s => s.Id == quote.SubscriptionId, cancellationToken);
+        var now = DateTime.UtcNow;
+        var prepaidRenewal = quote.Purpose == PaymentIntentPurpose.Upgrade
+            ? await BillingCoverageReader.PrepaidRenewalAsync(context, subscription, now, cancellationToken)
+            : null;
         if (quote.Purpose != PaymentIntentPurpose.Recovery)
         {
             var currentPlan = subscription.Plan ?? throw new ConflictException("Refresh billing before confirming this quote.");
-            BillingQuotePolicy.Validate(subscription, currentPlan, plan, quote.TargetCycle, quote.Purpose, DateTime.UtcNow);
+            BillingQuotePolicy.Validate(subscription, currentPlan, plan, quote.TargetCycle, quote.Purpose, now);
             if (quote.PriceVersion != BillingQuotePolicy.SnapshotVersion(subscription, currentPlan, plan, quote.TargetCycle, quote.Purpose))
                 throw new ConflictException("The quote no longer matches current prices or subscription state. Request a new quote.");
         }
@@ -84,16 +88,17 @@ public sealed class CreatePaymentIntentCommandHandler(
         }
 
         var start = quote.Purpose == PaymentIntentPurpose.Upgrade ? subscription.CurrentPeriodStart : quote.EffectiveAt;
-        var end = quote.Purpose == PaymentIntentPurpose.Upgrade ? subscription.CurrentPeriodEnd : quote.NextRenewalAt;
+        var upgradeEnd = prepaidRenewal?.StartAt ?? subscription.CurrentPeriodEnd;
+        var end = quote.Purpose == PaymentIntentPurpose.Upgrade ? upgradeEnd : quote.NextRenewalAt;
         BillingPeriod period;
         if (quote.Purpose == PaymentIntentPurpose.Upgrade)
         {
             var existingPeriod = await context.BillingPeriods.SingleOrDefaultAsync(p => p.SubscriptionId == subscription.Id &&
-                p.StartAt == subscription.CurrentPeriodStart && p.EndAt == subscription.CurrentPeriodEnd, cancellationToken);
+                p.StartAt == subscription.CurrentPeriodStart && p.EndAt == upgradeEnd, cancellationToken);
             period = existingPeriod ?? new BillingPeriod
                 {
                     TenantId = subscription.TenantId, SubscriptionId = subscription.Id,
-                    StartAt = subscription.CurrentPeriodStart, EndAt = subscription.CurrentPeriodEnd,
+                    StartAt = subscription.CurrentPeriodStart, EndAt = upgradeEnd,
                     Cycle = subscription.BillingCycle, PlanDefinitionId = subscription.PlanDefinitionId,
                     PriceVersion = $"existing:{subscription.PlanDefinitionId:N}", BaseAmount = currentPrice(subscription),
                     TotalAmount = currentPrice(subscription), Currency = quote.Currency,

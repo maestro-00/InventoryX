@@ -19,6 +19,10 @@ public static class BillingQuotePolicy
             throw new ConflictException("Choose a published self-service plan and billing cycle.");
         if (purpose == PaymentIntentPurpose.Initial)
         {
+            if (SubscriptionAccessPolicy.EffectiveStatus(subscription, now) is
+                SubscriptionStatus.PastDue or SubscriptionStatus.ReadOnly)
+                throw new ConflictException("Recover the outstanding subscription balance before choosing a plan.");
+
             var retained = SubscriptionAccessPolicy.EffectiveStatus(subscription, now) is SubscriptionStatus.Cancelled or SubscriptionStatus.PurgePending;
             if (target.Tier == PlanTier.Free || (retained && (subscription.PurgeAt is null || subscription.PurgeAt <= now)) ||
                 !(subscription.Status == SubscriptionStatus.Trialing || retained ||
