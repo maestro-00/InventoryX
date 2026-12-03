@@ -429,6 +429,25 @@ public sealed class SubscriptionCommandTests : IDisposable
             .Should().ThrowAsync<InventoryX.Application.Exceptions.ConflictException>();
     }
 
+    [Theory]
+    [InlineData(SubscriptionStatus.PastDue)]
+    [InlineData(SubscriptionStatus.ReadOnly)]
+    public async Task Initial_quote_explains_that_overdue_subscriptions_must_be_recovered_first(
+        SubscriptionStatus status)
+    {
+        await using var context = _db.CreateContext();
+        var (_, paid, subscription) = await SeedPurchaseAsync(context);
+        subscription.Status = status;
+        await context.SaveChangesAsync();
+
+        var exception = await Assert.ThrowsAsync<InventoryX.Application.Exceptions.ConflictException>(() =>
+            new QuoteBillingCommandHandler(context, _db.TenantContext).Handle(
+                new QuoteBillingCommand(paid.Id, BillingCycle.Monthly, PaymentIntentPurpose.Initial),
+                CancellationToken.None));
+
+        exception.Message.Should().Contain("Recover the outstanding subscription balance");
+    }
+
     [Fact]
     public async Task Initial_quote_is_rejected_if_subscription_becomes_paid_before_confirmation()
     {
