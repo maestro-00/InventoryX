@@ -80,17 +80,24 @@ public sealed class InitializePaymentMethodCommandHandler(
         };
         var intent = new PaymentIntent
         {
-            TenantId = subscription.TenantId, SubscriptionId = subscription.Id,
+            TenantId = subscription.TenantId,
+            SubscriptionId = subscription.Id,
             Purpose = PaymentIntentPurpose.MethodVerification,
-            BaseAmount = VerificationAmount, TotalAmount = VerificationAmount,
-            Currency = "GHS", IdempotencyKey = request.IdempotencyKey,
+            BaseAmount = VerificationAmount,
+            TotalAmount = VerificationAmount,
+            Currency = "GHS",
+            IdempotencyKey = request.IdempotencyKey,
             RequestHash = hash,
         };
         var attempt = new PaymentAttempt
         {
-            TenantId = subscription.TenantId, PaymentIntentId = intent.Id,
-            PaymentMethodId = method.Id, Reference = $"method-{Guid.NewGuid():N}",
-            Amount = VerificationAmount, Currency = "GHS", InitiatedAt = DateTime.UtcNow,
+            TenantId = subscription.TenantId,
+            PaymentIntentId = intent.Id,
+            PaymentMethodId = method.Id,
+            Reference = $"method-{Guid.NewGuid():N}",
+            Amount = VerificationAmount,
+            Currency = "GHS",
+            InitiatedAt = DateTime.UtcNow,
         };
         subscription.UpdatedAt = DateTime.UtcNow;
         await BillingCollectionReservation.AcquireAsync(context, intent, cancellationToken);

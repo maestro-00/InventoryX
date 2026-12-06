@@ -85,10 +85,10 @@ public sealed class DiscountPolicyTests : IDisposable
         Guid shiftId,
         decimal discount,
         string? authorizedBy = null) => new()
-    {
-        RegisterId = registerId,
-        ShiftId = shiftId,
-        Lines =
+        {
+            RegisterId = registerId,
+            ShiftId = shiftId,
+            Lines =
         [
             new CreateSaleLineDto
             {
@@ -98,8 +98,8 @@ public sealed class DiscountPolicyTests : IDisposable
                 DiscountAuthorizedBy = authorizedBy,
             },
         ],
-        Payments = [new CreateSalePaymentDto { Tender = "Cash", Amount = 20m }],
-    };
+            Payments = [new CreateSalePaymentDto { Tender = "Cash", Amount = 20m }],
+        };
 
     [Fact]
     public async Task Discount_above_role_cap_requires_manager_escalation()

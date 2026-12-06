@@ -3,8 +3,8 @@ using FluentAssertions;
 using InventoryX.Application.DTOs.Common;
 using InventoryX.Presentation.Tests.Scenarios;
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace InventoryX.Presentation.Tests.Swagger;
 

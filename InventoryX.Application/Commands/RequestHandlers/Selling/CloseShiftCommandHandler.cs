@@ -4,12 +4,13 @@ using InventoryX.Application.DTOs.Selling;
 using InventoryX.Application.Exceptions;
 using InventoryX.Application.Repository;
 using InventoryX.Application.Services.IServices;
-using InventoryX.Domain.Models.Selling;
 using InventoryX.Domain.Models.Auditing;
+using InventoryX.Domain.Models.Selling;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
 namespace InventoryX.Application.Commands.RequestHandlers.Selling;
+
 public sealed class RecordCashMovementCommandHandler(IAppDbContext context, ITenantContext tenantContext, IPosAccess posAccess) : IRequestHandler<RecordCashMovementCommand, CashMovementDto>
 {
     public async Task<CashMovementDto> Handle(RecordCashMovementCommand request, CancellationToken cancellationToken)
@@ -40,10 +41,12 @@ public sealed class CloseShiftCommandHandler(IAppDbContext context, ITenantConte
         shift.VarianceFlagged = tenant.TillVarianceThreshold is not null && Math.Abs(shift.Variance.Value) >= tenant.TillVarianceThreshold.Value;
         await context.SaveChangesAsync(cancellationToken);
         if (shift.VarianceFlagged)
-            await notificationService.RaiseAsync(NotificationType.TillVariance, $"till-variance:{shift.Id}", "Shift variance requires review", $"Variance: {shift.Variance:0.00}", cancellationToken: cancellationToken);
+            await notificationService.RaiseAsync(NotificationType.TillVariance, $"till-variance:{shift.Id}", "Shift variance requires review", $"Variance: {shift.Variance:0.00}",
+                severity: NotificationSeverity.Warning, targetKind: NotificationTargetKind.Shift, targetId: shift.Id.ToString(), cancellationToken: cancellationToken);
         var voids = await context.Sales.CountAsync(item => item.ShiftId == shift.Id && item.Status == SaleStatus.Voided, cancellationToken);
         if (voids >= 3)
-            await notificationService.RaiseAsync(NotificationType.UnusualVoids, $"unusual-voids:{shift.Id}", "Unusual void activity", $"{voids} voids occurred during this shift.", cancellationToken: cancellationToken);
+            await notificationService.RaiseAsync(NotificationType.UnusualVoids, $"unusual-voids:{shift.Id}", "Unusual void activity", $"{voids} voids occurred during this shift.",
+                severity: NotificationSeverity.Warning, targetKind: NotificationTargetKind.Shift, targetId: shift.Id.ToString(), cancellationToken: cancellationToken);
         return new ShiftDto { Id = shift.Id, RegisterId = shift.RegisterId, OpenedBy = shift.OpenedBy, OpenedAt = shift.OpenedAt, OpeningFloat = shift.OpeningFloat, Status = shift.Status.ToString() };
     }
 }

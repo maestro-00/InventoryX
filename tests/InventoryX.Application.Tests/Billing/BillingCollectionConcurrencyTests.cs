@@ -32,11 +32,25 @@ public sealed class BillingCollectionConcurrencyTests
                 await seed.Database.ExecuteSqlRawAsync("PRAGMA journal_mode=WAL;");
                 var due = DateTime.UtcNow.AddDays(-10);
                 var plan = new PlanDefinition { Name = "Standard", Tier = PlanTier.Standard, MonthlyPrice = 199m };
-                var subscription = new Subscription { TenantId = tenant.TenantId!.Value, PlanDefinitionId = plan.Id,
-                    Status = SubscriptionStatus.ReadOnly, BillingAnchor = due.AddMonths(-1),
-                    CurrentPeriodStart = due.AddMonths(-1), CurrentPeriodEnd = due };
-                var period = new BillingPeriod { TenantId = subscription.TenantId, SubscriptionId = subscription.Id,
-                    PlanDefinitionId = plan.Id, StartAt = due, EndAt = due.AddMonths(1), BaseAmount = 199m, TotalAmount = 199m };
+                var subscription = new Subscription
+                {
+                    TenantId = tenant.TenantId!.Value,
+                    PlanDefinitionId = plan.Id,
+                    Status = SubscriptionStatus.ReadOnly,
+                    BillingAnchor = due.AddMonths(-1),
+                    CurrentPeriodStart = due.AddMonths(-1),
+                    CurrentPeriodEnd = due
+                };
+                var period = new BillingPeriod
+                {
+                    TenantId = subscription.TenantId,
+                    SubscriptionId = subscription.Id,
+                    PlanDefinitionId = plan.Id,
+                    StartAt = due,
+                    EndAt = due.AddMonths(1),
+                    BaseAmount = 199m,
+                    TotalAmount = 199m
+                };
                 period.MarkPastDue();
                 seed.AddRange(new Tenant { Id = subscription.TenantId, Name = "Concurrent shop", BillingEmail = "owner@example.com" }, plan, subscription, period);
                 await seed.SaveChangesAsync();

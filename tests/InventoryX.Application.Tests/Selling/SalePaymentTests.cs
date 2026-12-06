@@ -64,12 +64,12 @@ public sealed class SalePaymentTests : IDisposable
         Guid registerId,
         Guid shiftId,
         params CreateSalePaymentDto[] payments) => new()
-    {
-        RegisterId = registerId,
-        ShiftId = shiftId,
-        Lines = [new CreateSaleLineDto { ProductId = productId, Qty = 2m }],
-        Payments = payments.ToList(),
-    };
+        {
+            RegisterId = registerId,
+            ShiftId = shiftId,
+            Lines = [new CreateSaleLineDto { ProductId = productId, Qty = 2m }],
+            Payments = payments.ToList(),
+        };
 
     [Fact]
     public async Task Split_cash_and_card_tenders_are_recorded()

@@ -23,8 +23,11 @@ public sealed class BillingReadPerformanceTests : IDisposable
         context.PlanDefinitions.Add(plan);
         context.Subscriptions.Add(new Subscription
         {
-            TenantId = tenantId, PlanDefinitionId = plan.Id, Status = SubscriptionStatus.Active,
-            CurrentPeriodStart = DateTime.UtcNow.AddDays(-1), CurrentPeriodEnd = DateTime.UtcNow.AddDays(29),
+            TenantId = tenantId,
+            PlanDefinitionId = plan.Id,
+            Status = SubscriptionStatus.Active,
+            CurrentPeriodStart = DateTime.UtcNow.AddDays(-1),
+            CurrentPeriodEnd = DateTime.UtcNow.AddDays(29),
         });
         await context.SaveChangesAsync();
         var handler = new GetCurrentBillingSubscriptionQueryHandler(context);

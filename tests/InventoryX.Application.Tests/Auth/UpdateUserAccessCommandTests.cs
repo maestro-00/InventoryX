@@ -24,6 +24,8 @@ public sealed class UpdateUserAccessCommandTests : IDisposable
     {
         await using var context = _db.CreateContext();
         var roleId = Guid.NewGuid();
+        var locationId = Guid.NewGuid();
+        _db.TenantContext.LocationScope = "*";
         var user = new User
         {
             Id = "user-1",
@@ -32,6 +34,8 @@ public sealed class UpdateUserAccessCommandTests : IDisposable
             Email = "staff@example.com",
         };
         context.Users.Add(user);
+        context.Locations.Add(new InventoryX.Domain.Models.Inventory.Location { Id = locationId, TenantId = _tenantId, Name = "Main Shop" });
+        context.AppRoles.Add(new Role { Id = roleId, Name = "Cashier", Permissions = Permission.Sell, IsSystem = true });
         await context.SaveChangesAsync();
 
         var handler = new UpdateUserAccessCommandHandler(
@@ -40,13 +44,13 @@ public sealed class UpdateUserAccessCommandTests : IDisposable
         {
             UserId = user.Id,
             RoleId = roleId,
-            LocationScope = "location-1",
+            LocationScope = locationId.ToString("D"),
             Status = UserStatus.Deactivated,
         }, CancellationToken.None);
 
         var stored = await context.Users.SingleAsync();
         stored.RoleId.Should().Be(roleId);
-        stored.LocationScope.Should().Be("location-1");
+        stored.LocationScope.Should().Be(locationId.ToString("D"));
         stored.Status.Should().Be(UserStatus.Deactivated);
     }
 

@@ -1,6 +1,6 @@
+using InventoryX.Application.Behaviors;
 using InventoryX.Application.Repository;
 using InventoryX.Application.Services;
-using InventoryX.Application.Behaviors;
 using MediatR;
 
 namespace InventoryX.Application.Commands.Requests.Selling

@@ -1,6 +1,6 @@
 using System.Net;
-using System.Text.Json;
 using System.Net.Http.Json;
+using System.Text.Json;
 using FluentAssertions;
 using InventoryX.Presentation.Tests.Scenarios;
 
@@ -35,7 +35,8 @@ public sealed class BillingChangeContractTests
         using var client = factory.CreateClient();
         var change = await client.PostAsJsonAsync("/api/v2/billing/changes", new
         {
-            quoteId = Guid.NewGuid(), acknowledgeExceededLimits = false,
+            quoteId = Guid.NewGuid(),
+            acknowledgeExceededLimits = false,
         });
         change.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         var recovery = await client.PostAsJsonAsync("/api/v2/billing/recovery", new { methodKind = "card" });

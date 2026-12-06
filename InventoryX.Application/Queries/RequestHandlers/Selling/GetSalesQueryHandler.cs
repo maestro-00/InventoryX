@@ -6,6 +6,7 @@ using InventoryX.Application.Queries.Requests.Selling;
 using InventoryX.Application.Repository;
 using InventoryX.Application.Services.IServices;
 using InventoryX.Domain.Models.Selling;
+using InventoryX.Domain.Models.Tenancy;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
@@ -38,8 +39,12 @@ namespace InventoryX.Application.Queries.RequestHandlers.Selling
                 .Skip(request.Skip).Take(request.PageSize)
                 .ToListAsync(cancellationToken);
 
+            var canRefund = await posAccess.HasAsync(Permission.Refund, cancellationToken);
+            var canVoid = await posAccess.HasAsync(Permission.VoidSale, cancellationToken);
+
             return PagedResult<SaleDto>.Create(
-                sales.Select(SaleMapping.ToDto).ToList(), request.Page, request.PageSize, total);
+                sales.Select(sale => SaleMapping.ToDto(sale, canRefund, canVoid)).ToList(),
+                request.Page, request.PageSize, total);
         }
     }
 
@@ -55,7 +60,9 @@ namespace InventoryX.Application.Queries.RequestHandlers.Selling
             if (!await posAccess.CanViewOthersAsync(cancellationToken)
                 && !string.Equals(sale.CashierId, posAccess.UserId, StringComparison.Ordinal))
                 throw new NotFoundException("Sale not found.");
-            return SaleMapping.ToDto(sale);
+            var canRefund = await posAccess.HasAsync(Permission.Refund, cancellationToken);
+            var canVoid = await posAccess.HasAsync(Permission.VoidSale, cancellationToken);
+            return SaleMapping.ToDto(sale, canRefund, canVoid);
         }
     }
 }

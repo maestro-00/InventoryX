@@ -20,16 +20,16 @@ public sealed record GetTaxReportQuery(DateTime From, DateTime To, Guid? Locatio
 { public ReportFilter Filter => new(From, To, LocationId, CategoryId, StaffId); }
 
 public sealed record SalesReportRowDto(Guid SaleId, DateTime OccurredAt, Guid LocationId, string StaffId,
-    decimal Subtotal, decimal Discount, decimal Tax, decimal Total, string Status);
+    decimal Subtotal, decimal Discount, decimal Tax, decimal Total, string Status, string? LocationName = null, string? StaffName = null);
 public sealed record SalesReportDto(ReportFilter Filter, IReadOnlyList<SalesReportRowDto> Rows, decimal TotalSales, int Transactions);
 public sealed record ProfitReportRowDto(Guid ProductId, string ProductName, decimal Revenue, decimal Cost, decimal GrossProfit);
 public sealed record ProfitReportDto(ReportFilter Filter, IReadOnlyList<ProfitReportRowDto> Rows, decimal GrossProfit);
-public sealed record StockReportRowDto(Guid ProductId, string ProductName, Guid LocationId, decimal OnHand, decimal UnitCost, decimal Value);
+public sealed record StockReportRowDto(Guid ProductId, string ProductName, Guid LocationId, decimal OnHand, decimal UnitCost, decimal Value, string? LocationName = null);
 public sealed record StockReportDto(ReportFilter Filter, IReadOnlyList<StockReportRowDto> Rows, decimal TotalValue);
 public sealed record PurchasingReportRowDto(Guid PurchaseOrderId, Guid SupplierId, string SupplierName, string Status,
     DateTime? RequiredBy, decimal OrderedValue, decimal OutstandingQuantity);
 public sealed record PurchasingReportDto(ReportFilter Filter, IReadOnlyList<PurchasingReportRowDto> Rows);
-public sealed record StaffReportRowDto(string StaffId, int Transactions, decimal Sales, decimal Discounts, int Voids);
+public sealed record StaffReportRowDto(string StaffId, int Transactions, decimal Sales, decimal Discounts, int Voids, string? StaffName = null);
 public sealed record StaffReportDto(ReportFilter Filter, IReadOnlyList<StaffReportRowDto> Rows);
 public sealed record TaxReportComponentDto(string Code, string Name, decimal Rate, decimal Amount);
 public sealed record TaxReportDto(DateTime From, DateTime To, IReadOnlyList<TaxReportComponentDto> Components, decimal TotalTax);

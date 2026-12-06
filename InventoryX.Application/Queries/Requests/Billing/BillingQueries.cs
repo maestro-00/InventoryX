@@ -35,3 +35,9 @@ public sealed record BillingPaymentMethodDto(Guid Id, string Kind, string Status
     string Provider, string MaskedIdentifier, string? Brand, int? ExpiryMonth,
     int? ExpiryYear, string RenewalMode);
 public record GetBillingPaymentMethodsQuery : IRequest<List<BillingPaymentMethodDto>>;
+
+public sealed record BillingPaymentIntentDto(
+    Guid IntentId, string Purpose, string Status, decimal Amount, string Currency,
+    DateTime CreatedAt, DateTime? SettledAt);
+
+public sealed record GetBillingPaymentIntentsQuery : IRequest<List<BillingPaymentIntentDto>>;

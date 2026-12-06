@@ -26,7 +26,8 @@ public sealed class StockTransferTests : IDisposable
         var create = new CreateStockTransferCommandHandler(context);
         var transfer = await create.Handle(new CreateStockTransferCommand
         {
-            FromLocationId = _sourceId, ToLocationId = _destinationId,
+            FromLocationId = _sourceId,
+            ToLocationId = _destinationId,
             Lines = [new TransferLineInput(_productId, 4m)],
         }, CancellationToken.None);
         var ledger = new StockLedger(context);

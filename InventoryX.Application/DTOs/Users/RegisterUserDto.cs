@@ -1,4 +1,4 @@
-﻿
+
 namespace InventoryX.Application.DTOs.Users
 {
     class RegisterUserDto

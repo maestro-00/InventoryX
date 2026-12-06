@@ -11,8 +11,8 @@ using InventoryX.Domain.Models.Tenancy;
 using InventoryX.Infrastructure.Data;
 using InventoryX.Infrastructure.Services;
 using Microsoft.EntityFrameworkCore;
-using OptionsFactory = Microsoft.Extensions.Options.Options;
 using Moq;
+using OptionsFactory = Microsoft.Extensions.Options.Options;
 
 namespace InventoryX.Application.Tests.Billing;
 
@@ -81,12 +81,25 @@ public sealed class PrepaidUpgradeTests : IDisposable
     {
         await using var context = _db.CreateContext();
         var (subscription, target, current, future) = await SeedAsync(context);
-        var intent = new PaymentIntent { TenantId = _tenantId, SubscriptionId = subscription.Id,
-            BillingPeriodId = current.Id, Purpose = PaymentIntentPurpose.Upgrade,
-            TargetPlanDefinitionId = target.Id, TargetCycle = BillingCycle.Monthly,
-            TotalAmount = 1m, BaseAmount = 1m, IdempotencyKey = "verified-current-upgrade" };
-        var attempt = new PaymentAttempt { TenantId = _tenantId, PaymentIntentId = intent.Id,
-            Reference = "verified-current-upgrade", Amount = 1m };
+        var intent = new PaymentIntent
+        {
+            TenantId = _tenantId,
+            SubscriptionId = subscription.Id,
+            BillingPeriodId = current.Id,
+            Purpose = PaymentIntentPurpose.Upgrade,
+            TargetPlanDefinitionId = target.Id,
+            TargetCycle = BillingCycle.Monthly,
+            TotalAmount = 1m,
+            BaseAmount = 1m,
+            IdempotencyKey = "verified-current-upgrade"
+        };
+        var attempt = new PaymentAttempt
+        {
+            TenantId = _tenantId,
+            PaymentIntentId = intent.Id,
+            Reference = "verified-current-upgrade",
+            Amount = 1m
+        };
         context.AddRange(intent, attempt);
         await context.SaveChangesAsync();
 
@@ -113,15 +126,28 @@ public sealed class PrepaidUpgradeTests : IDisposable
         if (collect)
         {
             var currentPlan = await context.PlanDefinitions.SingleAsync(item => item.Id == subscription.PlanDefinitionId);
-            var quote = new BillingQuote { TenantId = _tenantId, SubscriptionId = subscription.Id,
-                TargetPlanDefinitionId = target.Id, TargetCycle = BillingCycle.Monthly, Purpose = PaymentIntentPurpose.Upgrade,
+            var quote = new BillingQuote
+            {
+                TenantId = _tenantId,
+                SubscriptionId = subscription.Id,
+                TargetPlanDefinitionId = target.Id,
+                TargetCycle = BillingCycle.Monthly,
+                Purpose = PaymentIntentPurpose.Upgrade,
                 PriceVersion = BillingQuotePolicy.SnapshotVersion(subscription, currentPlan, target, BillingCycle.Monthly, PaymentIntentPurpose.Upgrade),
-                BaseAmount = 1m, TotalAmount = 1m, EffectiveAt = future.StartAt.AddMinutes(-5),
-                NextRenewalAt = future.EndAt, NextRenewalTotal = 60m, ExpiresAt = DateTime.UtcNow.AddMinutes(10) };
+                BaseAmount = 1m,
+                TotalAmount = 1m,
+                EffectiveAt = future.StartAt.AddMinutes(-5),
+                NextRenewalAt = future.EndAt,
+                NextRenewalTotal = 60m,
+                ExpiresAt = DateTime.UtcNow.AddMinutes(10)
+            };
             context.BillingQuotes.Add(quote);
             await context.SaveChangesAsync();
-            action = async () => { await Handler(context, gateway.Object).Handle(
-                new CreatePaymentIntentCommand(quote.Id, "card", IdempotencyKey: "crossed-boundary"), default); };
+            action = async () =>
+            {
+                await Handler(context, gateway.Object).Handle(
+                new CreatePaymentIntentCommand(quote.Id, "card", IdempotencyKey: "crossed-boundary"), default);
+            };
         }
         else action = async () => { await QuoteAsync(context, target.Id); };
 
@@ -140,22 +166,67 @@ public sealed class PrepaidUpgradeTests : IDisposable
         var paidAt = pastBoundary ? due.AddHours(-1) : now;
         var standard = new PlanDefinition { Name = "Standard", Tier = PlanTier.Standard, MonthlyPrice = 30m, AnnualPrice = 300m };
         var target = new PlanDefinition { Name = "Professional", Tier = PlanTier.Professional, MonthlyPrice = 60m, AnnualPrice = 600m };
-        var subscription = new Subscription { TenantId = _tenantId, PlanDefinitionId = standard.Id, Plan = standard,
-            Status = SubscriptionStatus.Active, BillingCycle = BillingCycle.Monthly, BillingAnchor = due.AddMonths(-1),
-            CurrentPeriodStart = due.AddMonths(-1), CurrentPeriodEnd = due };
-        var method = new PaymentMethod { TenantId = _tenantId, Kind = PaymentMethodKind.Card,
-            RenewalMode = PaymentRenewalMode.Automatic, EncryptedAuthorizationCode = "v1:AUTH", Provider = "paystack" };
+        var subscription = new Subscription
+        {
+            TenantId = _tenantId,
+            PlanDefinitionId = standard.Id,
+            Plan = standard,
+            Status = SubscriptionStatus.Active,
+            BillingCycle = BillingCycle.Monthly,
+            BillingAnchor = due.AddMonths(-1),
+            CurrentPeriodStart = due.AddMonths(-1),
+            CurrentPeriodEnd = due
+        };
+        var method = new PaymentMethod
+        {
+            TenantId = _tenantId,
+            Kind = PaymentMethodKind.Card,
+            RenewalMode = PaymentRenewalMode.Automatic,
+            EncryptedAuthorizationCode = "v1:AUTH",
+            Provider = "paystack"
+        };
         method.Activate(paidAt);
         subscription.CurrentPaymentMethodId = method.Id;
-        var current = new BillingPeriod { TenantId = _tenantId, SubscriptionId = subscription.Id, PlanDefinitionId = standard.Id,
-            Cycle = BillingCycle.Monthly, StartAt = subscription.CurrentPeriodStart, EndAt = due, TotalAmount = 30m, BaseAmount = 30m };
+        var current = new BillingPeriod
+        {
+            TenantId = _tenantId,
+            SubscriptionId = subscription.Id,
+            PlanDefinitionId = standard.Id,
+            Cycle = BillingCycle.Monthly,
+            StartAt = subscription.CurrentPeriodStart,
+            EndAt = due,
+            TotalAmount = 30m,
+            BaseAmount = 30m
+        };
         current.MarkPaid(current.StartAt);
-        var future = new BillingPeriod { TenantId = _tenantId, SubscriptionId = subscription.Id, PlanDefinitionId = standard.Id,
-            Cycle = BillingCycle.Annual, StartAt = due, EndAt = due.AddYears(1), TotalAmount = 300m, BaseAmount = 300m };
-        var renewal = new PaymentIntent { TenantId = _tenantId, SubscriptionId = subscription.Id, BillingPeriodId = future.Id,
-            Purpose = PaymentIntentPurpose.Renewal, TotalAmount = 300m, BaseAmount = 300m, IdempotencyKey = "prepaid-annual" };
-        var attempt = new PaymentAttempt { TenantId = _tenantId, PaymentIntentId = renewal.Id,
-            Reference = "prepaid-annual", Amount = 300m };
+        var future = new BillingPeriod
+        {
+            TenantId = _tenantId,
+            SubscriptionId = subscription.Id,
+            PlanDefinitionId = standard.Id,
+            Cycle = BillingCycle.Annual,
+            StartAt = due,
+            EndAt = due.AddYears(1),
+            TotalAmount = 300m,
+            BaseAmount = 300m
+        };
+        var renewal = new PaymentIntent
+        {
+            TenantId = _tenantId,
+            SubscriptionId = subscription.Id,
+            BillingPeriodId = future.Id,
+            Purpose = PaymentIntentPurpose.Renewal,
+            TotalAmount = 300m,
+            BaseAmount = 300m,
+            IdempotencyKey = "prepaid-annual"
+        };
+        var attempt = new PaymentAttempt
+        {
+            TenantId = _tenantId,
+            PaymentIntentId = renewal.Id,
+            Reference = "prepaid-annual",
+            Amount = 300m
+        };
         context.AddRange(new Tenant { Id = _tenantId, Name = "Prepaid shop", BillingEmail = "owner@example.com" },
             standard, target, subscription, method, current, future, renewal, attempt);
         await context.SaveChangesAsync();

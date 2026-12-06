@@ -96,13 +96,18 @@ public sealed class CreatePaymentIntentCommandHandler(
             var existingPeriod = await context.BillingPeriods.SingleOrDefaultAsync(p => p.SubscriptionId == subscription.Id &&
                 p.StartAt == subscription.CurrentPeriodStart && p.EndAt == upgradeEnd, cancellationToken);
             period = existingPeriod ?? new BillingPeriod
-                {
-                    TenantId = subscription.TenantId, SubscriptionId = subscription.Id,
-                    StartAt = subscription.CurrentPeriodStart, EndAt = upgradeEnd,
-                    Cycle = subscription.BillingCycle, PlanDefinitionId = subscription.PlanDefinitionId,
-                    PriceVersion = $"existing:{subscription.PlanDefinitionId:N}", BaseAmount = currentPrice(subscription),
-                    TotalAmount = currentPrice(subscription), Currency = quote.Currency,
-                };
+            {
+                TenantId = subscription.TenantId,
+                SubscriptionId = subscription.Id,
+                StartAt = subscription.CurrentPeriodStart,
+                EndAt = upgradeEnd,
+                Cycle = subscription.BillingCycle,
+                PlanDefinitionId = subscription.PlanDefinitionId,
+                PriceVersion = $"existing:{subscription.PlanDefinitionId:N}",
+                BaseAmount = currentPrice(subscription),
+                TotalAmount = currentPrice(subscription),
+                Currency = quote.Currency,
+            };
             if (existingPeriod is null) { period.MarkPaid(DateTime.UtcNow); context.BillingPeriods.Add(period); }
         }
         else
@@ -112,11 +117,17 @@ public sealed class CreatePaymentIntentCommandHandler(
                     p.StartAt == start && p.Cycle == quote.TargetCycle, cancellationToken) : null;
             period = existingPeriod ?? new BillingPeriod
             {
-                TenantId = subscription.TenantId, SubscriptionId = subscription.Id,
-                StartAt = start, EndAt = end, Cycle = quote.TargetCycle,
-                PlanDefinitionId = quote.TargetPlanDefinitionId, PriceVersion = quote.PriceVersion,
-                BaseAmount = quote.BaseAmount, TaxAmount = quote.TaxAmount,
-                TotalAmount = quote.TotalAmount, Currency = quote.Currency,
+                TenantId = subscription.TenantId,
+                SubscriptionId = subscription.Id,
+                StartAt = start,
+                EndAt = end,
+                Cycle = quote.TargetCycle,
+                PlanDefinitionId = quote.TargetPlanDefinitionId,
+                PriceVersion = quote.PriceVersion,
+                BaseAmount = quote.BaseAmount,
+                TaxAmount = quote.TaxAmount,
+                TotalAmount = quote.TotalAmount,
+                Currency = quote.Currency,
             };
             if (existingPeriod is null) context.BillingPeriods.Add(period);
             if (period.Status is BillingPeriodStatus.Paid or BillingPeriodStatus.Waived)
@@ -124,18 +135,30 @@ public sealed class CreatePaymentIntentCommandHandler(
         }
         var intent = new PaymentIntent
         {
-            TenantId = subscription.TenantId, SubscriptionId = subscription.Id, BillingPeriodId = period.Id,
-            Purpose = quote.Purpose, TargetPlanDefinitionId = quote.TargetPlanDefinitionId,
-            TargetCycle = quote.TargetCycle, BaseAmount = quote.BaseAmount, TaxAmount = quote.TaxAmount,
-            TotalAmount = quote.TotalAmount, Currency = quote.Currency,
-            QuoteExpiresAt = quote.ExpiresAt, ExpectedPeriodStart = start, ExpectedPeriodEnd = end,
-            IdempotencyKey = request.IdempotencyKey, RequestHash = requestHash,
+            TenantId = subscription.TenantId,
+            SubscriptionId = subscription.Id,
+            BillingPeriodId = period.Id,
+            Purpose = quote.Purpose,
+            TargetPlanDefinitionId = quote.TargetPlanDefinitionId,
+            TargetCycle = quote.TargetCycle,
+            BaseAmount = quote.BaseAmount,
+            TaxAmount = quote.TaxAmount,
+            TotalAmount = quote.TotalAmount,
+            Currency = quote.Currency,
+            QuoteExpiresAt = quote.ExpiresAt,
+            ExpectedPeriodStart = start,
+            ExpectedPeriodEnd = end,
+            IdempotencyKey = request.IdempotencyKey,
+            RequestHash = requestHash,
         };
         var attempt = new PaymentAttempt
         {
-            TenantId = subscription.TenantId, PaymentIntentId = intent.Id,
-            Reference = $"bill-{Guid.NewGuid():N}", Amount = quote.TotalAmount,
-            Currency = quote.Currency, InitiatedAt = DateTime.UtcNow,
+            TenantId = subscription.TenantId,
+            PaymentIntentId = intent.Id,
+            Reference = $"bill-{Guid.NewGuid():N}",
+            Amount = quote.TotalAmount,
+            Currency = quote.Currency,
+            InitiatedAt = DateTime.UtcNow,
         };
         var savedCard = quote.Purpose == PaymentIntentPurpose.Recovery && methodKind == "card" && subscription.CurrentPaymentMethodId is { } savedMethodId
             ? await context.PaymentMethods.SingleOrDefaultAsync(m => m.Id == savedMethodId && m.Kind == PaymentMethodKind.Card &&
@@ -182,7 +205,9 @@ public sealed class CreatePaymentIntentCommandHandler(
         }
         context.BillingIdempotencyRecords.Add(new BillingIdempotencyRecord
         {
-            TenantId = subscription.TenantId, Key = quoteClaimKey, RequestHash = requestHash,
+            TenantId = subscription.TenantId,
+            Key = quoteClaimKey,
+            RequestHash = requestHash,
             ResponseJson = System.Text.Json.JsonSerializer.Serialize(new { intentId = intent.Id }),
             CompletedAt = DateTime.UtcNow,
         });
@@ -291,12 +316,12 @@ public sealed class CreatePaymentIntentCommandHandler(
 
     private static CreatePaymentIntentDto ToDto(Guid intentId, PaymentAttempt attempt) =>
         new(intentId, attempt.Status switch
-            {
-                PaymentAttemptStatus.AwaitingApproval => "awaiting_approval",
-                PaymentAttemptStatus.Failed => "failed",
-                PaymentAttemptStatus.Succeeded => "succeeded",
-                _ => "pending",
-            },
+        {
+            PaymentAttemptStatus.AwaitingApproval => "awaiting_approval",
+            PaymentAttemptStatus.Failed => "failed",
+            PaymentAttemptStatus.Succeeded => "succeeded",
+            _ => "pending",
+        },
             attempt.Status is PaymentAttemptStatus.Succeeded or PaymentAttemptStatus.Failed ? null : attempt.AuthorizationUrl,
             attempt.Status == PaymentAttemptStatus.AwaitingApproval ? attempt.ApprovalMessage : null,
             attempt.Status is PaymentAttemptStatus.Succeeded or PaymentAttemptStatus.Failed ? 0 : 5);

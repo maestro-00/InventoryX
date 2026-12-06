@@ -30,13 +30,34 @@ public sealed class BillingInboxIsolationTests
         {
             db.TenantContext.TenantId = tenantId;
             var subscription = new Subscription { TenantId = tenantId, PlanDefinitionId = plan.Id, Status = SubscriptionStatus.Trialing };
-            var period = new BillingPeriod { TenantId = tenantId, SubscriptionId = subscription.Id, PlanDefinitionId = plan.Id,
-                StartAt = now.AddDays(-1), EndAt = now.AddMonths(1), TotalAmount = 30m };
-            var intent = new PaymentIntent { TenantId = tenantId, SubscriptionId = subscription.Id, BillingPeriodId = period.Id,
-                Purpose = PaymentIntentPurpose.Initial, TargetPlanDefinitionId = plan.Id, TargetCycle = BillingCycle.Monthly,
-                TotalAmount = 30m, IdempotencyKey = reference };
-            var attempt = new PaymentAttempt { TenantId = tenantId, PaymentIntentId = intent.Id,
-                Reference = reference, Amount = 30m, InitiatedAt = now.AddMinutes(-5) };
+            var period = new BillingPeriod
+            {
+                TenantId = tenantId,
+                SubscriptionId = subscription.Id,
+                PlanDefinitionId = plan.Id,
+                StartAt = now.AddDays(-1),
+                EndAt = now.AddMonths(1),
+                TotalAmount = 30m
+            };
+            var intent = new PaymentIntent
+            {
+                TenantId = tenantId,
+                SubscriptionId = subscription.Id,
+                BillingPeriodId = period.Id,
+                Purpose = PaymentIntentPurpose.Initial,
+                TargetPlanDefinitionId = plan.Id,
+                TargetCycle = BillingCycle.Monthly,
+                TotalAmount = 30m,
+                IdempotencyKey = reference
+            };
+            var attempt = new PaymentAttempt
+            {
+                TenantId = tenantId,
+                PaymentIntentId = intent.Id,
+                Reference = reference,
+                Amount = 30m,
+                InitiatedAt = now.AddMinutes(-5)
+            };
             attempt.MarkUnknown();
             if (obsolete && scenario == "superseded") intent.Supersede();
             if (obsolete && scenario == "waived") period.Waive(now, "Earlier locked period.");
@@ -49,9 +70,16 @@ public sealed class BillingInboxIsolationTests
             context.AddRange(new Tenant { Id = tenantId, Name = reference, BillingEmail = reference + "@example.com" },
                 subscription, period, intent, attempt);
             if (!(obsolete && scenario == "poll-partial-settlement-error"))
-                context.Add(new PaystackEventInbox { TenantId = tenantId, Reference = reference, ProviderEventId = reference,
-                    EventType = "charge.success", PayloadHash = reference, Payload = "{}",
-                    ReceivedAt = obsolete ? now.AddMinutes(-2) : now.AddMinutes(-1) });
+                context.Add(new PaystackEventInbox
+                {
+                    TenantId = tenantId,
+                    Reference = reference,
+                    ProviderEventId = reference,
+                    EventType = "charge.success",
+                    PayloadHash = reference,
+                    Payload = "{}",
+                    ReceivedAt = obsolete ? now.AddMinutes(-2) : now.AddMinutes(-1)
+                });
             await context.SaveChangesAsync();
             return (subscription, intent, attempt);
         }
@@ -91,8 +119,13 @@ public sealed class BillingInboxIsolationTests
         var subscription = new Subscription { TenantId = tenantId, PlanDefinitionId = plan.Id };
         var intent = new PaymentIntent { TenantId = tenantId, SubscriptionId = subscription.Id, IdempotencyKey = "superseded-poll" };
         intent.Supersede();
-        var attempt = new PaymentAttempt { TenantId = tenantId, PaymentIntentId = intent.Id,
-            Reference = "superseded-poll", InitiatedAt = DateTime.UtcNow.AddHours(-1) };
+        var attempt = new PaymentAttempt
+        {
+            TenantId = tenantId,
+            PaymentIntentId = intent.Id,
+            Reference = "superseded-poll",
+            InitiatedAt = DateTime.UtcNow.AddHours(-1)
+        };
         attempt.MarkUnknown();
         context.AddRange(new Tenant { Id = tenantId, Name = "Shop" }, plan, subscription, intent, attempt);
         await context.SaveChangesAsync();

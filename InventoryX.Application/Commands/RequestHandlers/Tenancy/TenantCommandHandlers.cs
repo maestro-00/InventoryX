@@ -115,11 +115,17 @@ namespace InventoryX.Application.Commands.RequestHandlers.Tenancy
 
             var sampleProducts = await context.Products.Where(p => p.IsSampleData).ToListAsync(cancellationToken);
             var sampleIds = sampleProducts.Select(p => p.Id).ToList();
+            var sampleCategoryIds = sampleProducts
+                .Where(p => p.CategoryId.HasValue)
+                .Select(p => p.CategoryId!.Value)
+                .Distinct()
+                .ToList();
             context.StockLevels.RemoveRange(context.StockLevels.Where(s => sampleIds.Contains(s.ProductId)));
             context.StockMovements.RemoveRange(context.StockMovements.Where(m => sampleIds.Contains(m.ProductId)));
             context.Products.RemoveRange(sampleProducts);
             var sampleCategories = await context.Categories
-                .Where(c => c.Name.StartsWith("Sample - "))
+                .Where(c => sampleCategoryIds.Contains(c.Id)
+                    && !context.Products.Any(p => p.CategoryId == c.Id && !p.IsSampleData))
                 .ToListAsync(cancellationToken);
             context.Categories.RemoveRange(sampleCategories);
 

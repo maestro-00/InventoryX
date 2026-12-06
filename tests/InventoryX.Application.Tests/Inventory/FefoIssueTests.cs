@@ -58,7 +58,8 @@ public sealed class FefoIssueTests : IDisposable
 
     private static CreateSaleCommand NewSale(Setup setup, decimal qty, Guid? batchId = null) => new()
     {
-        RegisterId = setup.RegisterId, ShiftId = setup.ShiftId,
+        RegisterId = setup.RegisterId,
+        ShiftId = setup.ShiftId,
         Lines = [new CreateSaleLineDto { ProductId = setup.ProductId, Qty = qty, BatchId = batchId }],
         Payments = [new CreateSalePaymentDto { Tender = "Cash", Amount = 100m }],
     };

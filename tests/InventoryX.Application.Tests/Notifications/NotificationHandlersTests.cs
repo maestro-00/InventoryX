@@ -2,13 +2,15 @@ using AutoMapper;
 using FluentAssertions;
 using InventoryX.Application.Commands.RequestHandlers.Notifications;
 using InventoryX.Application.Commands.Requests.Notifications;
+using InventoryX.Application.Exceptions;
+using InventoryX.Application.Extensions;
 using InventoryX.Application.Queries.RequestHandlers.Notifications;
 using InventoryX.Application.Queries.Requests.Notifications;
 using InventoryX.Application.Validators.Notifications;
-using InventoryX.Application.Extensions;
-using InventoryX.Application.Exceptions;
 using InventoryX.Common.Tests;
 using InventoryX.Domain.Models.Auditing;
+using InventoryX.Domain.Models.Catalog;
+using InventoryX.Domain.Models.Inventory;
 using InventoryX.Infrastructure.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -78,6 +80,54 @@ public sealed class NotificationHandlersTests : IDisposable
     }
 
     [Fact]
+    public async Task Feed_returns_finite_typed_target_only_when_the_record_and_location_are_currently_permitted()
+    {
+        await using var context = _db.CreateContext();
+        var location = new Location { TenantId = _db.TenantContext.TenantId!.Value, Name = "Main", IsActive = true };
+        var product = new Product { Name = "Sugar" };
+        context.Locations.Add(location);
+        context.Products.Add(product);
+        context.Notifications.AddRange(
+            new Notification
+            {
+                Type = NotificationType.LowStock,
+                ConsolidationKey = "known",
+                Title = "Low stock",
+                LastRaisedAt = DateTime.UtcNow,
+                Severity = NotificationSeverity.Warning,
+                TargetKind = NotificationTargetKind.Product,
+                TargetId = product.Id.ToString(),
+                TargetLocationId = location.Id
+            },
+            new Notification
+            {
+                Type = NotificationType.LowStock,
+                ConsolidationKey = "deleted",
+                Title = "Old stock",
+                LastRaisedAt = DateTime.UtcNow,
+                Severity = NotificationSeverity.Warning,
+                TargetKind = NotificationTargetKind.Product,
+                TargetId = product.Id.ToString(),
+                TargetLocationId = Guid.NewGuid()
+            });
+        await context.SaveChangesAsync();
+        _db.TenantContext.LocationScope = location.Id.ToString();
+
+        var result = await new GetNotificationsQueryHandler(context, _db.TenantContext, _mapper)
+            .Handle(new GetNotificationsQuery { Page = 1, PageSize = 10 }, CancellationToken.None);
+
+        var allowed = result.Items.Single(item => item.Title == "Low stock");
+        allowed.Severity.Should().Be(NotificationSeverity.Warning);
+        allowed.TargetKind.Should().Be(NotificationTargetKind.Product);
+        allowed.TargetPath.Should().Be("/inventory/alerts");
+        allowed.TargetId.Should().Be(product.Id.ToString());
+        var unavailable = result.Items.Single(item => item.Title == "Old stock");
+        unavailable.TargetPath.Should().Be("/inventory/alerts");
+        unavailable.TargetId.Should().BeNull();
+        unavailable.FallbackMessage.Should().Contain("outside your current access");
+    }
+
+    [Fact]
     public async Task Preference_matrix_returns_defaults_and_persists_user_overrides()
     {
         await using var context = _db.CreateContext();
@@ -117,8 +167,12 @@ public sealed class NotificationHandlersTests : IDisposable
 
     private static Notification NewNotification(string key, string? userId = null) => new()
     {
-        Type = NotificationType.LowStock, Channel = NotificationChannel.InApp, ConsolidationKey = key,
-        Title = key, UserId = userId, LastRaisedAt = DateTime.UtcNow,
+        Type = NotificationType.LowStock,
+        Channel = NotificationChannel.InApp,
+        ConsolidationKey = key,
+        Title = key,
+        UserId = userId,
+        LastRaisedAt = DateTime.UtcNow,
     };
 
     public void Dispose() => _db.Dispose();

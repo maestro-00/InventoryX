@@ -130,6 +130,12 @@ public sealed class RejectedSaleReconciliationTests : IDisposable
 {
     private readonly TestDb _db = new(Guid.NewGuid(), "manager-1");
 
+    public RejectedSaleReconciliationTests()
+    {
+        _db.TenantContext.Role = "Manager";
+        _db.TenantContext.LocationScope = "*";
+    }
+
     [Fact]
     public async Task Rejected_sale_can_be_released_for_retry_or_linked_to_reconciliation()
     {

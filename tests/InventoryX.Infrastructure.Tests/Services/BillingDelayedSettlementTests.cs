@@ -24,10 +24,17 @@ public sealed class BillingDelayedSettlementTests
         var targetPlan = new PlanDefinition { Name = "Professional", Tier = PlanTier.Professional, MonthlyPrice = 60m };
         var start = now.AddDays(-60);
         var end = now.AddDays(-30);
-        var subscription = new Subscription { TenantId = tenantId, PlanDefinitionId = currentPlan.Id,
-            Status = SubscriptionStatus.ReadOnly, BillingCycle = BillingCycle.Monthly,
-            BillingAnchor = start.AddMonths(-1), CurrentPeriodStart = start.AddMonths(-1), CurrentPeriodEnd = start,
-            GraceExpiresAt = start.AddDays(7) };
+        var subscription = new Subscription
+        {
+            TenantId = tenantId,
+            PlanDefinitionId = currentPlan.Id,
+            Status = SubscriptionStatus.ReadOnly,
+            BillingCycle = BillingCycle.Monthly,
+            BillingAnchor = start.AddMonths(-1),
+            CurrentPeriodStart = start.AddMonths(-1),
+            CurrentPeriodEnd = start,
+            GraceExpiresAt = start.AddDays(7)
+        };
         var purpose = scenario == "expired-recovery" ? PaymentIntentPurpose.Recovery : PaymentIntentPurpose.Renewal;
         if (scenario == "newer-period")
         {
@@ -51,27 +58,67 @@ public sealed class BillingDelayedSettlementTests
             subscription.CurrentPeriodStart = start;
             subscription.CurrentPeriodEnd = end;
         }
-        var period = new BillingPeriod { TenantId = tenantId, SubscriptionId = subscription.Id,
-            PlanDefinitionId = currentPlan.Id, StartAt = start, EndAt = end, BaseAmount = 30m, TotalAmount = 30m };
+        var period = new BillingPeriod
+        {
+            TenantId = tenantId,
+            SubscriptionId = subscription.Id,
+            PlanDefinitionId = currentPlan.Id,
+            StartAt = start,
+            EndAt = end,
+            BaseAmount = 30m,
+            TotalAmount = 30m
+        };
         if (purpose == PaymentIntentPurpose.Upgrade) period.MarkPaid(start);
-        var intent = new PaymentIntent { TenantId = tenantId, SubscriptionId = subscription.Id,
-            BillingPeriodId = period.Id, Purpose = purpose, BaseAmount = 30m, TotalAmount = 30m,
-            TargetPlanDefinitionId = targetPlan.Id, TargetCycle = BillingCycle.Monthly,
-            ExpectedPeriodStart = start, ExpectedPeriodEnd = end, IdempotencyKey = scenario };
-        var attempt = new PaymentAttempt { TenantId = tenantId, PaymentIntentId = intent.Id,
-            Reference = "late-" + scenario, Amount = 30m, InitiatedAt = start };
+        var intent = new PaymentIntent
+        {
+            TenantId = tenantId,
+            SubscriptionId = subscription.Id,
+            BillingPeriodId = period.Id,
+            Purpose = purpose,
+            BaseAmount = 30m,
+            TotalAmount = 30m,
+            TargetPlanDefinitionId = targetPlan.Id,
+            TargetCycle = BillingCycle.Monthly,
+            ExpectedPeriodStart = start,
+            ExpectedPeriodEnd = end,
+            IdempotencyKey = scenario
+        };
+        var attempt = new PaymentAttempt
+        {
+            TenantId = tenantId,
+            PaymentIntentId = intent.Id,
+            Reference = "late-" + scenario,
+            Amount = 30m,
+            InitiatedAt = start
+        };
         context.AddRange(new Tenant { Id = tenantId, Name = "Shop", BillingEmail = "owner@example.com" },
             currentPlan, targetPlan, subscription, period, intent, attempt);
         await context.SaveChangesAsync();
-        var expected = new { subscription.Status, subscription.PlanDefinitionId, subscription.CurrentPeriodStart,
-            subscription.CurrentPeriodEnd, subscription.BillingAnchor, subscription.GraceExpiresAt,
-            subscription.CancelledAt, subscription.PurgeAt };
+        var expected = new
+        {
+            subscription.Status,
+            subscription.PlanDefinitionId,
+            subscription.CurrentPeriodStart,
+            subscription.CurrentPeriodEnd,
+            subscription.BillingAnchor,
+            subscription.GraceExpiresAt,
+            subscription.CancelledAt,
+            subscription.PurgeAt
+        };
         var settlement = new BillingSettlementService(context, db.TenantContext);
         // The provider's PaidAt is in the old period. Entitlements must use the current evaluation time.
         (await settlement.SettleAsync(attempt.Reference, 30m, "GHS", start.AddDays(1))).Should().BeTrue();
-        new { subscription.Status, subscription.PlanDefinitionId, subscription.CurrentPeriodStart,
-            subscription.CurrentPeriodEnd, subscription.BillingAnchor, subscription.GraceExpiresAt,
-            subscription.CancelledAt, subscription.PurgeAt }.Should().BeEquivalentTo(expected);
+        new
+        {
+            subscription.Status,
+            subscription.PlanDefinitionId,
+            subscription.CurrentPeriodStart,
+            subscription.CurrentPeriodEnd,
+            subscription.BillingAnchor,
+            subscription.GraceExpiresAt,
+            subscription.CancelledAt,
+            subscription.PurgeAt
+        }.Should().BeEquivalentTo(expected);
         intent.Status.Should().Be(PaymentIntentStatus.Succeeded);
         attempt.Status.Should().Be(PaymentAttemptStatus.Succeeded);
         period.Status.Should().Be(BillingPeriodStatus.Paid);

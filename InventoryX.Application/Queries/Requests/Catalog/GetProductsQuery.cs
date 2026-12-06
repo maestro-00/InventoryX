@@ -1,9 +1,15 @@
+using System.Text.Json.Serialization;
 using InventoryX.Application.DTOs.Catalog;
 using InventoryX.Application.DTOs.Common;
 using MediatR;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 
 namespace InventoryX.Application.Queries.Requests.Catalog
 {
+    [JsonConverter(typeof(JsonStringEnumConverter))]
+    public enum ProductSort { Name, Sku, Price, UpdatedAt }
+
     public record GetProductsQuery : PageRequest, IRequest<PagedResult<ProductDto>>
     {
         /// <summary>Name/SKU/barcode search, typo-tolerant (US2 T055 hardens this).</summary>
@@ -12,6 +18,9 @@ namespace InventoryX.Application.Queries.Requests.Catalog
         public string? Status { get; init; }
         public string? TrackingMode { get; init; }
         public bool? BelowReorderPoint { get; init; }
+        [FromQuery(Name = "sort")]
+        public ProductSort Sort { get; init; } = ProductSort.Name;
+        [BindNever]
         public bool IncludeCost { get; init; } = true;
     }
 

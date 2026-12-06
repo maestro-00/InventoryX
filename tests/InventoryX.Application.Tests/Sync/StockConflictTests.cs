@@ -35,7 +35,10 @@ public sealed class StockConflictTests : IDisposable
         var handler = new CreateSaleCommandHandler(context, ledger, new TaxCalculator(), _db.TenantContext, Mock.Of<IPlanEnforcer>(), new PosAccess(context, _db.TenantContext));
         var result = await handler.Handle(new CreateSaleCommand
         {
-            RegisterId = register.Id, ShiftId = shift.Id, OfflineOrigin = true, AllowNegativeStock = true,
+            RegisterId = register.Id,
+            ShiftId = shift.Id,
+            OfflineOrigin = true,
+            AllowNegativeStock = true,
             Lines = [new CreateSaleLineDto { ProductId = product.Id, Qty = 2m }],
             Payments = [new CreateSalePaymentDto { Tender = "Cash", Amount = 20m }],
         }, CancellationToken.None);

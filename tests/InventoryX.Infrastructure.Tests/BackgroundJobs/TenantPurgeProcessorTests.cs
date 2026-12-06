@@ -19,9 +19,15 @@ public sealed class TenantPurgeProcessorTests
         await using var seed = db.CreateContext();
         var tenantId = db.TenantContext.TenantId!.Value;
         var plan = new PlanDefinition { Name = "Paid" };
-        var subscription = new Subscription { TenantId = tenantId, PlanDefinitionId = plan.Id,
-            Status = SubscriptionStatus.PurgePending, CancelledAt = now.AddDays(-100), PurgeAt = now.AddDays(-1),
-            RetentionWarningAcceptedAt = now.AddDays(-8) };
+        var subscription = new Subscription
+        {
+            TenantId = tenantId,
+            PlanDefinitionId = plan.Id,
+            Status = SubscriptionStatus.PurgePending,
+            CancelledAt = now.AddDays(-100),
+            PurgeAt = now.AddDays(-1),
+            RetentionWarningAcceptedAt = now.AddDays(-8)
+        };
         seed.AddRange(new Tenant { Id = tenantId, Name = "Shop" }, plan, subscription,
             new Product { TenantId = tenantId, Name = "Keep on failure" },
             new OutboxMessage { TenantId = tenantId, Type = "tenant.purge.requested", IdempotencyKey = "retry-purge", AvailableAt = now });
@@ -66,9 +72,15 @@ public sealed class TenantPurgeProcessorTests
         using var db = new TestDb(tenantId);
         await using var context = db.CreateContext();
         var plan = new PlanDefinition { Name = "Shared paid plan" };
-        var subscription = new Subscription { TenantId = tenantId, PlanDefinitionId = plan.Id,
-            Status = SubscriptionStatus.PurgePending, CancelledAt = now.AddDays(-100), PurgeAt = now.AddDays(-1),
-            RetentionWarningAcceptedAt = now.AddDays(-8) };
+        var subscription = new Subscription
+        {
+            TenantId = tenantId,
+            PlanDefinitionId = plan.Id,
+            Status = SubscriptionStatus.PurgePending,
+            CancelledAt = now.AddDays(-100),
+            PurgeAt = now.AddDays(-1),
+            RetentionWarningAcceptedAt = now.AddDays(-8)
+        };
         if (scenario == "early") subscription.CancelledAt = now.AddDays(-20);
         if (scenario == "notice-missing") subscription.RetentionWarningAcceptedAt = null;
         if (scenario == "notice-late") subscription.RetentionWarningAcceptedAt = now.AddDays(-3);
@@ -77,17 +89,41 @@ public sealed class TenantPurgeProcessorTests
         var parent = new Category { TenantId = tenantId, Name = "Parent" };
         var child = new Category { TenantId = tenantId, Name = "Child", ParentId = parent.Id };
         var product = new Product { TenantId = tenantId, Name = "Retained product", CategoryId = child.Id };
-        var method = new PaymentMethod { TenantId = tenantId, Kind = PaymentMethodKind.Card,
-            EncryptedAuthorizationCode = "v1:AUTH_retained" };
+        var method = new PaymentMethod
+        {
+            TenantId = tenantId,
+            Kind = PaymentMethodKind.Card,
+            EncryptedAuthorizationCode = "v1:AUTH_retained"
+        };
         method.Activate(now.AddDays(-110));
         subscription.CurrentPaymentMethodId = method.Id;
-        var period = new BillingPeriod { TenantId = tenantId, SubscriptionId = subscription.Id,
-            PlanDefinitionId = plan.Id, StartAt = now.AddDays(-130), EndAt = now.AddDays(-100), TotalAmount = 30m };
-        var intent = new PaymentIntent { TenantId = tenantId, SubscriptionId = subscription.Id,
-            BillingPeriodId = period.Id, Purpose = PaymentIntentPurpose.Initial, TotalAmount = 30m, IdempotencyKey = "old-or-pending" };
+        var period = new BillingPeriod
+        {
+            TenantId = tenantId,
+            SubscriptionId = subscription.Id,
+            PlanDefinitionId = plan.Id,
+            StartAt = now.AddDays(-130),
+            EndAt = now.AddDays(-100),
+            TotalAmount = 30m
+        };
+        var intent = new PaymentIntent
+        {
+            TenantId = tenantId,
+            SubscriptionId = subscription.Id,
+            BillingPeriodId = period.Id,
+            Purpose = PaymentIntentPurpose.Initial,
+            TotalAmount = 30m,
+            IdempotencyKey = "old-or-pending"
+        };
         if (scenario != "pending-reactivation") intent.MarkFailed();
-        var attempt = new PaymentAttempt { TenantId = tenantId, PaymentIntentId = intent.Id,
-            PaymentMethodId = method.Id, Reference = "retained-ref", Amount = 30m };
+        var attempt = new PaymentAttempt
+        {
+            TenantId = tenantId,
+            PaymentIntentId = intent.Id,
+            PaymentMethodId = method.Id,
+            Reference = "retained-ref",
+            Amount = 30m
+        };
         if (scenario != "pending-reactivation") attempt.MarkFailed(now.AddDays(-100), "provider_failed");
         context.AddRange(new Tenant { Id = tenantId, Name = "Retained shop" }, plan, subscription, owner,
             parent, child, product, method, period, intent, attempt,

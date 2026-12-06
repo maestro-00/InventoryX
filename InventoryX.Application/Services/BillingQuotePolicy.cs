@@ -52,14 +52,39 @@ public static class BillingQuotePolicy
     {
         var snapshot = JsonSerializer.Serialize(new
         {
-            source = new { subscription.PlanDefinitionId, subscription.BillingCycle, subscription.Status,
-                start = subscription.CurrentPeriodStart.Ticks, end = subscription.CurrentPeriodEnd.Ticks,
-                cancelled = subscription.CancelledAt?.Ticks, purge = subscription.PurgeAt?.Ticks,
-                subscription.PendingPlanDefinitionId, current.MonthlyPrice, current.AnnualPrice },
-            target = new { target.Id, target.Tier, cycle, target.MonthlyPrice, target.AnnualPrice,
-                target.MaxProducts, target.MaxUsers, target.MaxLocations, target.MaxRegisters, target.MonthlySaleCap,
-                target.PurchaseOrders, target.BatchExpiry, target.Serials, target.MultiCurrency,
-                target.CustomRoles, target.AdvancedReports, target.Integrations },
+            source = new
+            {
+                subscription.PlanDefinitionId,
+                subscription.BillingCycle,
+                subscription.Status,
+                start = subscription.CurrentPeriodStart.Ticks,
+                end = subscription.CurrentPeriodEnd.Ticks,
+                cancelled = subscription.CancelledAt?.Ticks,
+                purge = subscription.PurgeAt?.Ticks,
+                subscription.PendingPlanDefinitionId,
+                current.MonthlyPrice,
+                current.AnnualPrice
+            },
+            target = new
+            {
+                target.Id,
+                target.Tier,
+                cycle,
+                target.MonthlyPrice,
+                target.AnnualPrice,
+                target.MaxProducts,
+                target.MaxUsers,
+                target.MaxLocations,
+                target.MaxRegisters,
+                target.MonthlySaleCap,
+                target.PurchaseOrders,
+                target.BatchExpiry,
+                target.Serials,
+                target.MultiCurrency,
+                target.CustomRoles,
+                target.AdvancedReports,
+                target.Integrations
+            },
             purpose,
         });
         return "v2:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(snapshot)));

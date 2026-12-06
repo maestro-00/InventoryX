@@ -14,6 +14,10 @@ namespace InventoryX.Infrastructure.Services
             string? message = null,
             string? userId = null,
             NotificationChannel channel = NotificationChannel.InApp,
+            NotificationSeverity severity = NotificationSeverity.Information,
+            NotificationTargetKind? targetKind = null,
+            string? targetId = null,
+            Guid? targetLocationId = null,
             CancellationToken cancellationToken = default)
         {
             var existing = await context.Notifications
@@ -30,6 +34,10 @@ namespace InventoryX.Infrastructure.Services
                 existing.Title = title;
                 existing.Message = message;
                 existing.IsRead = false;
+                existing.Severity = severity;
+                existing.TargetKind = targetKind;
+                existing.TargetId = targetId;
+                existing.TargetLocationId = targetLocationId;
             }
             else
             {
@@ -42,6 +50,10 @@ namespace InventoryX.Infrastructure.Services
                     Message = message,
                     UserId = userId,
                     LastRaisedAt = DateTime.UtcNow,
+                    Severity = severity,
+                    TargetKind = targetKind,
+                    TargetId = targetId,
+                    TargetLocationId = targetLocationId,
                 });
             }
 

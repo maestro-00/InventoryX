@@ -4,8 +4,8 @@ using InventoryX.Application.Commands.Requests.Billing;
 using InventoryX.Application.Services.IServices;
 using InventoryX.Common.Tests;
 using InventoryX.Domain.Models.Tenancy;
-using Moq;
 using Microsoft.EntityFrameworkCore;
+using Moq;
 
 namespace InventoryX.Application.Tests.Billing;
 
@@ -31,17 +31,24 @@ public sealed class PaymentMethodTests : IDisposable
         context.AddRange(tenant, plan);
         var activeMethod = new PaymentMethod
         {
-            Kind = PaymentMethodKind.MobileMoney, RenewalMode = PaymentRenewalMode.OwnerApproval,
-            Provider = "telecel", MaskedIdentifier = "***1234", EncryptedPhoneNumber = "v1:old",
+            Kind = PaymentMethodKind.MobileMoney,
+            RenewalMode = PaymentRenewalMode.OwnerApproval,
+            Provider = "telecel",
+            MaskedIdentifier = "***1234",
+            EncryptedPhoneNumber = "v1:old",
         };
         activeMethod.Activate(DateTime.UtcNow.AddDays(-1));
         context.PaymentMethods.Add(activeMethod);
         context.Subscriptions.Add(new Subscription
         {
-            PlanDefinitionId = plan.Id, Status = SubscriptionStatus.Active,
-            CurrentPeriodStart = DateTime.UtcNow, CurrentPeriodEnd = DateTime.UtcNow.AddMonths(1),
-            CurrentPaymentMethodId = activeMethod.Id, PaymentMethodKind = "mobile_money",
-            PaymentProvider = "telecel", PaymentMethodRef = "old-reference",
+            PlanDefinitionId = plan.Id,
+            Status = SubscriptionStatus.Active,
+            CurrentPeriodStart = DateTime.UtcNow,
+            CurrentPeriodEnd = DateTime.UtcNow.AddMonths(1),
+            CurrentPaymentMethodId = activeMethod.Id,
+            PaymentMethodKind = "mobile_money",
+            PaymentProvider = "telecel",
+            PaymentMethodRef = "old-reference",
         });
         await context.SaveChangesAsync();
         var gateway = new Mock<IPaymentGateway>();
@@ -51,14 +58,21 @@ public sealed class PaymentMethodTests : IDisposable
             .ReturnsAsync((PaymentChargeRequest request, CancellationToken _) =>
                 new PaymentChargeResult(request.Reference!, "pay_offline", "Approve on phone"));
 
-        var command = new InitializePaymentMethodCommand { Channel = "mobile_money", Provider = "mtn",
-            Msisdn = "0241234567", IdempotencyKey = "replace-momo-1" };
+        var command = new InitializePaymentMethodCommand
+        {
+            Channel = "mobile_money",
+            Provider = "mtn",
+            Msisdn = "0241234567",
+            IdempotencyKey = "replace-momo-1"
+        };
         var handler = NewHandler(context, gateway.Object);
         var result = await handler.Handle(command, CancellationToken.None);
         (await handler.Handle(command, CancellationToken.None)).IntentId.Should().Be(result.IntentId);
         await FluentActions.Invoking(() => handler.Handle(new InitializePaymentMethodCommand
         {
-            Channel = "mobile_money", Provider = "telecel", Msisdn = "0241234567",
+            Channel = "mobile_money",
+            Provider = "telecel",
+            Msisdn = "0241234567",
             IdempotencyKey = command.IdempotencyKey,
         }, CancellationToken.None)).Should().ThrowAsync<InventoryX.Application.Exceptions.ConflictException>();
         gateway.Verify(item => item.ChargeAsync(It.IsAny<PaymentChargeRequest>(),
@@ -91,8 +105,10 @@ public sealed class PaymentMethodTests : IDisposable
         context.AddRange(tenant, plan);
         context.Subscriptions.Add(new Subscription
         {
-            PlanDefinitionId = plan.Id, Status = SubscriptionStatus.Active,
-            PaymentMethodKind = "card", PaymentMethodRef = "old-card",
+            PlanDefinitionId = plan.Id,
+            Status = SubscriptionStatus.Active,
+            PaymentMethodKind = "card",
+            PaymentMethodRef = "old-card",
             CurrentPeriodEnd = DateTime.UtcNow.AddMonths(1),
         });
         await context.SaveChangesAsync();

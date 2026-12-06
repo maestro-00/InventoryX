@@ -2,10 +2,10 @@ using InventoryX.Application.Commands.Requests.Catalog;
 using InventoryX.Application.DTOs.Catalog;
 using InventoryX.Application.DTOs.Common;
 using InventoryX.Application.Queries.Requests.Catalog;
+using InventoryX.Presentation.Swagger;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using InventoryX.Presentation.Swagger;
 
 namespace InventoryX.Presentation.Controllers.v1;
 

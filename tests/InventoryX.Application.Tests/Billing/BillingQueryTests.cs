@@ -1,8 +1,8 @@
 using FluentAssertions;
-using InventoryX.Application.Queries.RequestHandlers.Billing;
-using InventoryX.Application.Queries.Requests.Billing;
 using InventoryX.Application.Commands.RequestHandlers.Billing;
 using InventoryX.Application.Commands.Requests.Billing;
+using InventoryX.Application.Queries.RequestHandlers.Billing;
+using InventoryX.Application.Queries.Requests.Billing;
 using InventoryX.Common.Tests;
 using InventoryX.Domain.Models;
 using InventoryX.Domain.Models.Catalog;
@@ -28,10 +28,16 @@ public sealed class BillingQueryTests : IDisposable
         await using var context = _db.CreateContext();
         var plan = new PlanDefinition { Name = "Standard", Tier = PlanTier.Standard, MonthlyPrice = 199m };
         var deadline = DateTime.UtcNow.AddSeconds(-1);
-        var subscription = new Subscription { TenantId = _tenantId, PlanDefinitionId = plan.Id,
+        var subscription = new Subscription
+        {
+            TenantId = _tenantId,
+            PlanDefinitionId = plan.Id,
             Status = grace ? SubscriptionStatus.PastDue : SubscriptionStatus.Active,
-            GraceExpiresAt = grace ? deadline : null, CancelledAt = grace ? null : deadline,
-            CurrentPeriodStart = deadline.AddMonths(-1), CurrentPeriodEnd = deadline };
+            GraceExpiresAt = grace ? deadline : null,
+            CancelledAt = grace ? null : deadline,
+            CurrentPeriodStart = deadline.AddMonths(-1),
+            CurrentPeriodEnd = deadline
+        };
         context.AddRange(plan, subscription);
         await context.SaveChangesAsync();
         var result = await new GetCurrentBillingSubscriptionQueryHandler(context).Handle(new GetCurrentBillingSubscriptionQuery(), CancellationToken.None);
@@ -47,12 +53,25 @@ public sealed class BillingQueryTests : IDisposable
         var due = now.AddHours(12);
         var current = new PlanDefinition { Name = "Current", Tier = PlanTier.Professional, MonthlyPrice = 50m };
         var next = new PlanDefinition { Name = "Next", Tier = PlanTier.Standard, AnnualPrice = 300m };
-        var subscription = new Subscription { TenantId = _tenantId, PlanDefinitionId = current.Id,
-            Status = SubscriptionStatus.Active, BillingCycle = BillingCycle.Monthly,
-            CurrentPeriodStart = due.AddMonths(-1), CurrentPeriodEnd = due.AddYears(1) };
-        var period = new BillingPeriod { TenantId = _tenantId, SubscriptionId = subscription.Id,
-            PlanDefinitionId = next.Id, Cycle = BillingCycle.Annual, StartAt = due, EndAt = due.AddYears(1),
-            TotalAmount = 300m };
+        var subscription = new Subscription
+        {
+            TenantId = _tenantId,
+            PlanDefinitionId = current.Id,
+            Status = SubscriptionStatus.Active,
+            BillingCycle = BillingCycle.Monthly,
+            CurrentPeriodStart = due.AddMonths(-1),
+            CurrentPeriodEnd = due.AddYears(1)
+        };
+        var period = new BillingPeriod
+        {
+            TenantId = _tenantId,
+            SubscriptionId = subscription.Id,
+            PlanDefinitionId = next.Id,
+            Cycle = BillingCycle.Annual,
+            StartAt = due,
+            EndAt = due.AddYears(1),
+            TotalAmount = 300m
+        };
         period.MarkPaid(now);
         context.AddRange(current, next, subscription, period);
         await context.SaveChangesAsync();
@@ -74,14 +93,31 @@ public sealed class BillingQueryTests : IDisposable
         await using var context = _db.CreateContext();
         var due = DateTime.UtcNow.AddDays(10);
         var current = new PlanDefinition { Name = "Current", Tier = PlanTier.Professional, MonthlyPrice = 50m };
-        var target = new PlanDefinition { Name = "Next", Tier = nextAmount == 0m ? PlanTier.Free : PlanTier.Standard,
-            AnnualPrice = nextAmount };
-        var subscription = new Subscription { TenantId = _tenantId, PlanDefinitionId = current.Id,
-            Status = SubscriptionStatus.Active, BillingCycle = BillingCycle.Monthly,
-            CurrentPeriodStart = due.AddMonths(-1), CurrentPeriodEnd = due };
-        context.AddRange(current, target, subscription, new ScheduledSubscriptionChange { TenantId = _tenantId,
-            SubscriptionId = subscription.Id, Kind = ScheduledChangeKind.Downgrade, EffectiveAt = due,
-            TargetPlanDefinitionId = target.Id, TargetCycle = BillingCycle.Annual, QuotedNextPeriodAmount = nextAmount });
+        var target = new PlanDefinition
+        {
+            Name = "Next",
+            Tier = nextAmount == 0m ? PlanTier.Free : PlanTier.Standard,
+            AnnualPrice = nextAmount
+        };
+        var subscription = new Subscription
+        {
+            TenantId = _tenantId,
+            PlanDefinitionId = current.Id,
+            Status = SubscriptionStatus.Active,
+            BillingCycle = BillingCycle.Monthly,
+            CurrentPeriodStart = due.AddMonths(-1),
+            CurrentPeriodEnd = due
+        };
+        context.AddRange(current, target, subscription, new ScheduledSubscriptionChange
+        {
+            TenantId = _tenantId,
+            SubscriptionId = subscription.Id,
+            Kind = ScheduledChangeKind.Downgrade,
+            EffectiveAt = due,
+            TargetPlanDefinitionId = target.Id,
+            TargetCycle = BillingCycle.Annual,
+            QuotedNextPeriodAmount = nextAmount
+        });
         await context.SaveChangesAsync();
 
         var result = await new GetCurrentBillingSubscriptionQueryHandler(context)
@@ -99,18 +135,26 @@ public sealed class BillingQueryTests : IDisposable
         await using var context = _db.CreateContext();
         var plan = new PlanDefinition
         {
-            Name = "Standard", Tier = PlanTier.Standard, MonthlyPrice = 199m,
-            MaxProducts = 5000, MonthlySaleCap = 3000, PurchaseOrders = true,
+            Name = "Standard",
+            Tier = PlanTier.Standard,
+            MonthlyPrice = 199m,
+            MaxProducts = 5000,
+            MonthlySaleCap = 3000,
+            PurchaseOrders = true,
         };
         context.PlanDefinitions.Add(plan);
         context.Subscriptions.Add(new Subscription
         {
-            PlanDefinitionId = plan.Id, Status = SubscriptionStatus.Active,
-            CurrentPeriodStart = DateTime.UtcNow, CurrentPeriodEnd = DateTime.UtcNow.AddMonths(1),
+            PlanDefinitionId = plan.Id,
+            Status = SubscriptionStatus.Active,
+            CurrentPeriodStart = DateTime.UtcNow,
+            CurrentPeriodEnd = DateTime.UtcNow.AddMonths(1),
         });
         context.UsageCounters.Add(new UsageCounter
         {
-            Metric = UsageMetric.SalesThisMonth, PeriodKey = DateTime.UtcNow.ToString("yyyy-MM"), Count = 12,
+            Metric = UsageMetric.SalesThisMonth,
+            PeriodKey = DateTime.UtcNow.ToString("yyyy-MM"),
+            Count = 12,
         });
         await context.SaveChangesAsync();
 
@@ -133,8 +177,10 @@ public sealed class BillingQueryTests : IDisposable
         context.PlanDefinitions.Add(plan);
         context.Subscriptions.Add(new Subscription
         {
-            PlanDefinitionId = plan.Id, Status = SubscriptionStatus.Active,
-            CurrentPeriodStart = DateTime.UtcNow, CurrentPeriodEnd = DateTime.UtcNow.AddMonths(1),
+            PlanDefinitionId = plan.Id,
+            Status = SubscriptionStatus.Active,
+            CurrentPeriodStart = DateTime.UtcNow,
+            CurrentPeriodEnd = DateTime.UtcNow.AddMonths(1),
         });
         var location = new Location { Name = "Main Shop" };
         context.Locations.Add(location);
@@ -156,19 +202,36 @@ public sealed class BillingQueryTests : IDisposable
     public async Task Subscription_exposes_next_renewal_and_safe_active_method_summary()
     {
         await using var context = _db.CreateContext();
-        var plan = new PlanDefinition { Name = "Standard", Tier = PlanTier.Standard,
-            MonthlyPrice = 199m, AnnualPrice = 1990m };
-        var method = new PaymentMethod { Kind = PaymentMethodKind.Card,
-            RenewalMode = PaymentRenewalMode.Automatic, Provider = "paystack",
-            Brand = "Visa", MaskedIdentifier = "**** 4242", ExpiryMonth = 12, ExpiryYear = 2028,
-            EncryptedAuthorizationCode = "v1:opaque" };
+        var plan = new PlanDefinition
+        {
+            Name = "Standard",
+            Tier = PlanTier.Standard,
+            MonthlyPrice = 199m,
+            AnnualPrice = 1990m
+        };
+        var method = new PaymentMethod
+        {
+            Kind = PaymentMethodKind.Card,
+            RenewalMode = PaymentRenewalMode.Automatic,
+            Provider = "paystack",
+            Brand = "Visa",
+            MaskedIdentifier = "**** 4242",
+            ExpiryMonth = 12,
+            ExpiryYear = 2028,
+            EncryptedAuthorizationCode = "v1:opaque"
+        };
         method.Activate(DateTime.UtcNow.AddDays(-1));
         var dueAt = DateTime.UtcNow.AddDays(20);
         context.PlanDefinitions.Add(plan);
         context.PaymentMethods.Add(method);
-        context.Subscriptions.Add(new Subscription { PlanDefinitionId = plan.Id,
-            BillingCycle = BillingCycle.Annual, Status = SubscriptionStatus.Active,
-            CurrentPaymentMethodId = method.Id, CurrentPeriodEnd = dueAt });
+        context.Subscriptions.Add(new Subscription
+        {
+            PlanDefinitionId = plan.Id,
+            BillingCycle = BillingCycle.Annual,
+            Status = SubscriptionStatus.Active,
+            CurrentPaymentMethodId = method.Id,
+            CurrentPeriodEnd = dueAt
+        });
         await context.SaveChangesAsync();
 
         var result = await new GetCurrentBillingSubscriptionQueryHandler(context)

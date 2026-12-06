@@ -20,9 +20,19 @@ internal static class BillingNoticeDelivery
         {
             if (!context.Notifications.Local.Any(n => n.TenantId == subscription.TenantId && n.ConsolidationKey == key && n.UserId == owner.Id) &&
                 !await context.Notifications.AnyAsync(n => n.ConsolidationKey == key && n.UserId == owner.Id, cancellationToken))
-                context.Notifications.Add(new Notification { TenantId = subscription.TenantId, UserId = owner.Id,
-                    Type = NotificationType.BillingFailure, ConsolidationKey = key, Title = title, Message = message,
-                    LastRaisedAt = now });
+                context.Notifications.Add(new Notification
+                {
+                    TenantId = subscription.TenantId,
+                    UserId = owner.Id,
+                    Type = NotificationType.BillingFailure,
+                    ConsolidationKey = key,
+                    Title = title,
+                    Message = message,
+                    LastRaisedAt = now,
+                    Severity = NotificationSeverity.Critical,
+                    TargetKind = NotificationTargetKind.Billing,
+                    TargetId = subscription.TenantId.ToString()
+                });
         }
         var contact = await context.Tenants.Where(t => t.Id == subscription.TenantId).Select(t => t.BillingEmail).SingleAsync(cancellationToken);
         var recipients = owners.Select(u => u.Email).Concat(includeBillingContact ? new[] { contact } : Array.Empty<string?>()).Where(e => !string.IsNullOrWhiteSpace(e))

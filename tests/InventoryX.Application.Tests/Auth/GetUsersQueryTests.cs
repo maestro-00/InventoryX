@@ -1,7 +1,7 @@
 using FluentAssertions;
+using InventoryX.Application.DTOs.Users;
 using InventoryX.Application.Exceptions;
 using InventoryX.Application.Queries.RequestHandlers.Users;
-using InventoryX.Application.DTOs.Users;
 using InventoryX.Common.Tests;
 using InventoryX.Domain.Models;
 using InventoryX.Domain.Models.Tenancy;

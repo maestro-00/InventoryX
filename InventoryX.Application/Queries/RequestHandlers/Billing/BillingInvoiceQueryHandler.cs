@@ -1,7 +1,7 @@
 using InventoryX.Application.DTOs.Common;
+using InventoryX.Application.Exceptions;
 using InventoryX.Application.Queries.Requests.Billing;
 using InventoryX.Application.Repository;
-using InventoryX.Application.Exceptions;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 

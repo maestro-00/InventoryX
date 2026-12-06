@@ -2,10 +2,11 @@ using InventoryX.Application.Commands.Requests.Selling;
 using InventoryX.Application.DTOs.Common;
 using InventoryX.Application.DTOs.Selling;
 using InventoryX.Application.Queries.Requests.Selling;
+using InventoryX.Presentation.Contracts;
+using InventoryX.Presentation.Swagger;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using InventoryX.Presentation.Swagger;
 
 namespace InventoryX.Presentation.Controllers.v1;
 
@@ -138,8 +139,14 @@ public sealed class SalesController(ISender sender) : ApiControllerBase
         Ok(await sender.Send(new VoidSaleCommand { SaleId = id, Reason = request?.Reason }, cancellationToken));
 
     [HttpGet("{id:guid}")]
-    public async Task<ActionResult<SaleDto>> Get(Guid id, CancellationToken cancellationToken) =>
-        Ok(await sender.Send(new GetSaleQuery { Id = id }, cancellationToken));
+    [ProducesResponseType(typeof(SaleDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<SaleDto>> Get(Guid id, CancellationToken cancellationToken)
+    {
+        var sale = await sender.Send(new GetSaleQuery { Id = id }, cancellationToken);
+        ConcurrencyHeaders.SetResponseVersion(Response, sale.Version);
+        return Ok(sale);
+    }
 }
 
 public sealed record VoidSaleRequest(string? Reason);

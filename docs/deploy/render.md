@@ -116,6 +116,8 @@ Configured automatically by Blueprint (`render.yaml`) on first apply:
 |----------|----------|-------|
 | `ConnectionStrings__DefaultConnection` | **Yes** | Supabase session connection string (step 1) |
 | `Frontend__AllowedOrigins__0` | **Yes** | `https://inventoryx-api.onrender.com` (or your custom domain) |
+| `DataProtection__KeyEncryptionCertificatePfx` | **Yes** | Base64 encoded PKCS#12 PFX with a private key; use the same active certificate on every API instance |
+| `DataProtection__KeyEncryptionCertificatePassword` | **Yes** | Password for the active PFX |
 
 Optional integrations:
 
@@ -127,6 +129,14 @@ Optional integrations:
 | `Authentication__Google__ClientSecret` | Google OAuth |
 
 `PORT` is set automatically by Render. After setting `Frontend__AllowedOrigins__0`, trigger a redeploy so CORS picks up the new value.
+
+### Data Protection certificate setup and rotation
+
+Production startup fails if the active key-encryption PFX is missing. Obtain the PFX and password from the deployment's approved certificate or key-management process; keep both as Render secrets and never put either in the repository, logs, or a public artifact. Every API instance must use the same active certificate and password because the shared PostgreSQL `DataProtectionKeys` table contains encrypted key material used to protect short-lived review tokens.
+
+To encode a PFX for the secret value on Linux, run `base64 -w0 inventoryx-dp.pfx` in a secure terminal and paste its output directly into `DataProtection__KeyEncryptionCertificatePfx`. Delete temporary certificate files securely after configuring the secret. Do not place the password in a shell command or source-controlled file.
+
+For rotation, install the new PFX as `DataProtection__KeyEncryptionCertificatePfx` on every instance and keep the previous PFX/password under `DataProtection__KeyDecryptionCertificates__0__Pfx` and `DataProtection__KeyDecryptionCertificates__0__Password`. Deploy the new configuration consistently, confirm all instances can read existing keys and protect new ones, then retain the previous decryption certificate while any keys encrypted with it remain in the database. Remove a previous certificate only after its corresponding key records have been retired under the approved retention procedure. Keep a protected backup of the active and previous PFX secrets so the key ring can be recovered with the database backup.
 
 ### Generate Jwt__SigningKey locally (if not using Blueprint auto-gen)
 

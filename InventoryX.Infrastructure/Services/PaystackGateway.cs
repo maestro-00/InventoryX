@@ -42,8 +42,12 @@ public sealed class PaystackGateway(HttpClient httpClient, IOptions<PaystackOpti
         {
             response = await SendAsync(HttpMethod.Post, "transaction/charge_authorization", new
             {
-                request.Email, amount = ToSubunit(request.Amount), request.Currency,
-                authorization_code = request.AuthorizationCode, request.Reference, queue = true,
+                request.Email,
+                amount = ToSubunit(request.Amount),
+                request.Currency,
+                authorization_code = request.AuthorizationCode,
+                request.Reference,
+                queue = true,
             }, cancellationToken);
         }
         else
@@ -52,7 +56,10 @@ public sealed class PaystackGateway(HttpClient httpClient, IOptions<PaystackOpti
                 throw new FluentValidation.ValidationException("Mobile money charges require provider and msisdn.");
             response = await SendAsync(HttpMethod.Post, "charge", new
             {
-                request.Email, amount = ToSubunit(request.Amount), request.Currency, request.Reference,
+                request.Email,
+                amount = ToSubunit(request.Amount),
+                request.Currency,
+                request.Reference,
                 mobile_money = new { phone = request.Msisdn, provider = NormalizeProvider(request.MobileMoneyProvider) },
             }, cancellationToken);
         }

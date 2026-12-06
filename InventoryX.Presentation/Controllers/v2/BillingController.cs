@@ -1,6 +1,6 @@
-using InventoryX.Application.DTOs.Common;
-using InventoryX.Application.Commands.Requests.Billing;
 using InventoryX.Application.Commands.RequestHandlers.Billing;
+using InventoryX.Application.Commands.Requests.Billing;
+using InventoryX.Application.DTOs.Common;
 using InventoryX.Application.Queries.Requests.Billing;
 using InventoryX.Domain.Models.Tenancy;
 using MediatR;
@@ -15,6 +15,28 @@ namespace InventoryX.Presentation.Controllers.v2;
 [Tags("Billing v2")]
 public sealed class BillingController(ISender sender) : ControllerBase
 {
+    /// <summary>Resolve a plan and cycle selection into one safe review action.</summary>
+    [HttpPost("plan-change-previews")]
+    [Authorize(Roles = "Owner")]
+    [ProducesResponseType(typeof(PlanChangePreviewDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status503ServiceUnavailable)]
+    public async Task<ActionResult<PlanChangePreviewDto>> PreviewPlanChange(
+        [FromBody] PreviewPlanChangeRequest request,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(idempotencyKey) || idempotencyKey.Length > 200)
+            return Problem(statusCode: 400, title: "A valid Idempotency-Key is required.");
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await sender.Send(new PreviewPlanChangeCommand(
+            request.TargetPlanId, request.BillingCycle, idempotencyKey), cancellationToken));
+    }
+
     /// <summary>Preview the price and timing of a plan purchase.</summary>
     [HttpPost("quotes")]
     [Authorize(Roles = "Owner")]
@@ -54,7 +76,8 @@ public sealed class BillingController(ISender sender) : ControllerBase
         {
             var problem = new ProblemDetails
             {
-                Title = "Payment was not approved.", Status = StatusCodes.Status402PaymentRequired,
+                Title = "Payment was not approved.",
+                Status = StatusCodes.Status402PaymentRequired,
                 Detail = "Choose another payment method or retry with a fresh quote.",
             };
             problem.Extensions["code"] = "payment_failed";
@@ -79,6 +102,16 @@ public sealed class BillingController(ISender sender) : ControllerBase
     public async Task<ActionResult<PaymentIntentStatusDto>> PaymentIntentStatus(
         Guid id, CancellationToken cancellationToken) =>
         Ok(await sender.Send(new GetPaymentIntentStatusQuery(id), cancellationToken));
+
+    [HttpGet("payment-intents")]
+    [Authorize(Roles = "Owner")]
+    [ProducesResponseType(typeof(List<BillingPaymentIntentDto>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<List<BillingPaymentIntentDto>>> PaymentIntents(
+        CancellationToken cancellationToken)
+    {
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await sender.Send(new GetBillingPaymentIntentsQuery(), cancellationToken));
+    }
 
     [HttpGet("subscription")]
     [Authorize(Roles = "Owner")]
@@ -114,7 +147,9 @@ public sealed class BillingController(ISender sender) : ControllerBase
             return Problem(statusCode: 400, title: "Idempotency-Key is required.");
         var result = await sender.Send(new InitializePaymentMethodCommand
         {
-            Channel = request.Channel, Provider = request.Provider, Msisdn = request.Msisdn,
+            Channel = request.Channel,
+            Provider = request.Provider,
+            Msisdn = request.Msisdn,
             IdempotencyKey = idempotencyKey,
         }, cancellationToken);
         return AcceptedAtAction(nameof(PaymentIntentStatus), new { id = result.IntentId }, result);
@@ -246,6 +281,8 @@ public sealed class BillingController(ISender sender) : ControllerBase
         return AcceptedAtAction(nameof(PaymentIntentStatus), new { id = result.IntentId }, result);
     }
 }
+
+public sealed record PreviewPlanChangeRequest(Guid TargetPlanId, BillingCycle BillingCycle);
 
 /// <summary>Published plan and cycle to preview before payment.</summary>
 public sealed record CreateBillingQuoteRequest(Guid TargetPlanId, BillingCycle BillingCycle,

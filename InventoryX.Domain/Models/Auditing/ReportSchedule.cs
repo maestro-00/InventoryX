@@ -16,4 +16,6 @@ public sealed class ReportSchedule : BaseModel
     public bool IsActive { get; set; } = true;
     public DateTime NextRunAt { get; set; }
     public DateTime? LastRunAt { get; set; }
+    public string TimeZoneId { get; set; } = "UTC";
+    public long Version { get; set; } = 1;
 }

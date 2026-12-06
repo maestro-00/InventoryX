@@ -1,5 +1,5 @@
-using Microsoft.Extensions.Options;
 using InventoryX.Application.Options;
+using Microsoft.Extensions.Options;
 
 namespace InventoryX.Presentation.Authentication;
 

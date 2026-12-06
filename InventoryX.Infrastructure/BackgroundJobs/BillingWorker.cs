@@ -1,6 +1,5 @@
-using InventoryX.Application.Services;
 using InventoryX.Application.Options;
-using Microsoft.Extensions.Options;
+using InventoryX.Application.Services;
 using InventoryX.Application.Services.IServices;
 using InventoryX.Domain.Models.Tenancy;
 using InventoryX.Infrastructure.Data;
@@ -9,6 +8,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace InventoryX.Infrastructure.BackgroundJobs;
 
@@ -195,10 +195,15 @@ public sealed class BillingWorker(IServiceScopeFactory scopeFactory, ILogger<Bil
                 (cycle == BillingCycle.Annual ? plan.AnnualPrice : plan.MonthlyPrice));
             period = new BillingPeriod
             {
-                TenantId = subscription.TenantId, SubscriptionId = subscription.Id,
-                StartAt = start, EndAt = end, Cycle = cycle,
+                TenantId = subscription.TenantId,
+                SubscriptionId = subscription.Id,
+                StartAt = start,
+                EndAt = end,
+                Cycle = cycle,
                 PlanDefinitionId = plan.Id,
-                BaseAmount = amount, TotalAmount = amount, Currency = "GHS",
+                BaseAmount = amount,
+                TotalAmount = amount,
+                Currency = "GHS",
                 PriceVersion = $"renewal:{plan.Id:N}:{cycle}:{amount}",
             };
             context.BillingPeriods.Add(period);
@@ -211,11 +216,16 @@ public sealed class BillingWorker(IServiceScopeFactory scopeFactory, ILogger<Bil
         {
             intent = new PaymentIntent
             {
-                TenantId = subscription.TenantId, SubscriptionId = subscription.Id,
-                BillingPeriodId = period.Id, Purpose = PaymentIntentPurpose.Renewal,
-                BaseAmount = period.BaseAmount, TaxAmount = period.TaxAmount,
-                TotalAmount = period.TotalAmount, Currency = period.Currency,
-                ExpectedPeriodStart = start, ExpectedPeriodEnd = end,
+                TenantId = subscription.TenantId,
+                SubscriptionId = subscription.Id,
+                BillingPeriodId = period.Id,
+                Purpose = PaymentIntentPurpose.Renewal,
+                BaseAmount = period.BaseAmount,
+                TaxAmount = period.TaxAmount,
+                TotalAmount = period.TotalAmount,
+                Currency = period.Currency,
+                ExpectedPeriodStart = start,
+                ExpectedPeriodEnd = end,
                 IdempotencyKey = $"renewal:{subscription.Id:N}:{start:O}",
             };
             context.PaymentIntents.Add(intent);
@@ -253,9 +263,13 @@ public sealed class BillingWorker(IServiceScopeFactory scopeFactory, ILogger<Bil
         }
         attempt = new PaymentAttempt
         {
-            TenantId = subscription.TenantId, PaymentIntentId = intent.Id,
-            PaymentMethodId = method.Id, Reference = $"renewal-{Guid.NewGuid():N}",
-            Amount = period.TotalAmount, Currency = period.Currency, InitiatedAt = now,
+            TenantId = subscription.TenantId,
+            PaymentIntentId = intent.Id,
+            PaymentMethodId = method.Id,
+            Reference = $"renewal-{Guid.NewGuid():N}",
+            Amount = period.TotalAmount,
+            Currency = period.Currency,
+            InitiatedAt = now,
         };
         if (intent.Status == PaymentIntentStatus.Failed) intent.RetryAfterConfirmedFailure();
         try { await BillingCollectionReservation.AcquireAsync(context, intent, cancellationToken); }
@@ -292,7 +306,7 @@ public sealed class BillingWorker(IServiceScopeFactory scopeFactory, ILogger<Bil
                 {
                     period.MarkPastDue();
                     SubscriptionStateMachine.RecordChargeFailure(subscription, start);
-                subscription.LastChargeAttemptAt = now;
+                    subscription.LastChargeAttemptAt = now;
                 }
             }
             else if (charge.Status == "failed")

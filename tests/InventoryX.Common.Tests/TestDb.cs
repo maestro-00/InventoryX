@@ -4,6 +4,7 @@ using InventoryX.Infrastructure.Data;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
@@ -38,13 +39,12 @@ public sealed class TestDb : IDisposable
     }
 
     /// <summary>Creates a context bound to this fixture's tenant context (or an override).</summary>
-    public AppDbContext CreateContext(ITenantContext? tenantContext = null)
+    public AppDbContext CreateContext(ITenantContext? tenantContext = null, IInterceptor? additionalInterceptor = null)
     {
         var effective = tenantContext ?? TenantContext;
-        var options = new DbContextOptionsBuilder<AppDbContext>()
-            .UseSqlite(_connection)
-            .AddInterceptors(new TenantSaveChangesInterceptor(effective))
-            .Options;
+        var interceptors = new List<IInterceptor> { new TenantSaveChangesInterceptor(effective) };
+        if (additionalInterceptor is not null) interceptors.Add(additionalInterceptor);
+        var options = new DbContextOptionsBuilder<AppDbContext>().UseSqlite(_connection).AddInterceptors(interceptors).Options;
         return new AppDbContext(options, effective);
     }
 

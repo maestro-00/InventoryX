@@ -37,8 +37,14 @@ public sealed class BillingAuditTests
         var tenantId = db.TenantContext.TenantId!.Value;
         var plan = new PlanDefinition { Name = "Paid", MonthlyPrice = 30m };
         var subscription = new Subscription { TenantId = tenantId, PlanDefinitionId = plan.Id, Status = SubscriptionStatus.Trialing };
-        var method = new PaymentMethod { TenantId = tenantId, Kind = PaymentMethodKind.Card, RenewalMode = PaymentRenewalMode.Automatic,
-            EncryptedPhoneNumber = "v1:0241234567", EncryptedAuthorizationCode = "v1:AUTH_private" };
+        var method = new PaymentMethod
+        {
+            TenantId = tenantId,
+            Kind = PaymentMethodKind.Card,
+            RenewalMode = PaymentRenewalMode.Automatic,
+            EncryptedPhoneNumber = "v1:0241234567",
+            EncryptedAuthorizationCode = "v1:AUTH_private"
+        };
         context.AddRange(new Tenant { Id = tenantId, Name = "Shop" }, plan, subscription, method);
         await context.SaveChangesAsync();
         subscription.Status = SubscriptionStatus.Active;

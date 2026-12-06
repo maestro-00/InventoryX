@@ -1,14 +1,15 @@
-using InventoryX.Application.Commands.Requests.Tenancy;
 using InventoryX.Application.Commands.Requests.Selling;
+using InventoryX.Application.Commands.Requests.Tenancy;
 using InventoryX.Application.DTOs.Selling;
+using InventoryX.Application.DTOs.Tenancy;
 using InventoryX.Application.Queries.Requests.Selling;
 using InventoryX.Application.Queries.Requests.Tenancy;
-using MediatR;
+using InventoryX.Application.Repository;
 using InventoryX.Application.Services.IServices;
+using InventoryX.Domain.Models.Auditing;
+using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using InventoryX.Application.Repository;
-using InventoryX.Domain.Models.Auditing;
 using Microsoft.EntityFrameworkCore;
 
 namespace InventoryX.Presentation.Controllers.v1;
@@ -32,6 +33,17 @@ public sealed class TenantController(ISender sender, ITenantExportService export
         decimal? ReturnAuthorizationThreshold,
         bool? RequireExpiryOnBatchReceipt,
         string? OnboardingChecklist);
+
+    [HttpGet("access-context")]
+    [ProducesResponseType(typeof(AccessContextDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status503ServiceUnavailable)]
+    public async Task<ActionResult<AccessContextDto>> GetAccessContext(CancellationToken cancellationToken)
+    {
+        var result = await sender.Send(new GetAccessContextQuery(), cancellationToken);
+        Response.Headers.CacheControl = "no-store";
+        return Ok(result);
+    }
 
     [HttpGet]
     [ProducesResponseType(typeof(TenantDto), StatusCodes.Status200OK)]

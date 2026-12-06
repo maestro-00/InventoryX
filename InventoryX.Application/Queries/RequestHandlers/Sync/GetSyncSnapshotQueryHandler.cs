@@ -79,12 +79,8 @@ public sealed class GetSyncSnapshotQueryHandler(
 
     private static long Version(GlobalModel entity)
     {
-        if (entity.RowVersion is { Length: > 0 })
-        {
-            var bytes = entity.RowVersion.Length >= 8 ? entity.RowVersion[^8..] : [.. new byte[8 - entity.RowVersion.Length], .. entity.RowVersion];
-            if (BitConverter.IsLittleEndian) Array.Reverse(bytes);
-            return unchecked((long)BitConverter.ToUInt64(bytes));
-        }
+        // RowVersion is an opaque concurrency token (and may be random bytes on
+        // providers without a native sequence). It cannot order sync changes.
         return (entity.UpdatedAt ?? entity.CreatedAt).Ticks;
     }
 

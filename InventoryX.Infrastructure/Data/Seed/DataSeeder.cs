@@ -1,6 +1,6 @@
-using Microsoft.Extensions.Configuration;
-using Microsoft.AspNetCore.Identity;
 using InventoryX.Domain.Models;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.Configuration;
 
 namespace InventoryX.Infrastructure.Data.Seed
 {

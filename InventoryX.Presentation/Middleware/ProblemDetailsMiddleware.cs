@@ -64,6 +64,13 @@ namespace InventoryX.Presentation.Middleware
                     Status = StatusCodes.Status409Conflict,
                     Detail = conflict.Message,
                 },
+                StaleRecordVersionException stale => new ProblemDetails
+                {
+                    Type = "https://inventoryx.app/problems/record-changed",
+                    Title = "The record changed.",
+                    Status = StatusCodes.Status412PreconditionFailed,
+                    Detail = stale.Message,
+                },
                 DbUpdateConcurrencyException => new ProblemDetails
                 {
                     Type = "https://inventoryx.app/problems/concurrency",
@@ -78,6 +85,20 @@ namespace InventoryX.Presentation.Middleware
                     Status = StatusCodes.Status423Locked,
                     Detail = approval.Message,
                     Extensions = { ["pendingEntityId"] = approval.PendingEntityId },
+                },
+                OperationInProgressException pending => new ProblemDetails
+                {
+                    Type = "https://inventoryx.app/problems/operation-in-progress",
+                    Title = "The operation is still being reconciled.",
+                    Status = StatusCodes.Status202Accepted,
+                    Detail = "Check the operation status before retrying.",
+                    Extensions =
+                    {
+                        ["operationId"] = pending.OperationId,
+                        ["state"] = "InProgress",
+                        ["pollAfterSeconds"] = (int)Math.Ceiling(pending.NextPollDelayMs / 1000d),
+                        ["code"] = "operation_in_progress",
+                    },
                 },
                 CustomException custom => new ProblemDetails
                 {
@@ -101,14 +122,24 @@ namespace InventoryX.Presentation.Middleware
 
             problem.Instance = context.Request.Path;
             problem.Extensions["traceId"] = context.TraceIdentifier;
+            if (exception is OperationInProgressException operationPending)
+                context.Response.Headers.Location = $"/api/v2/operations/{operationPending.OperationId:D}";
             if (exception is RecoveryQuoteChangedException)
                 problem.Extensions["code"] = "billing_recovery_quote_changed";
             if (exception is BillingIdempotencyConflictException)
                 problem.Extensions["code"] = "billing_idempotency_conflict";
+            if (exception is OperationIdentityConflictException)
+                problem.Extensions["code"] = "idempotency_conflict";
+            if (exception is StaleRecordVersionException)
+                problem.Extensions["code"] = "record_changed";
+            if (exception is PreconditionRequiredException)
+                problem.Extensions["code"] = "if_match_required";
 
             context.Response.Clear();
             context.Response.StatusCode = problem.Status!.Value;
             context.Response.ContentType = "application/problem+json";
+            if (exception is OperationInProgressException pendingOperation)
+                context.Response.Headers.Location = $"/api/v2/operations/{pendingOperation.OperationId:D}";
             await context.Response.WriteAsync(JsonSerializer.Serialize<object>(problem, SerializerOptions));
         }
     }

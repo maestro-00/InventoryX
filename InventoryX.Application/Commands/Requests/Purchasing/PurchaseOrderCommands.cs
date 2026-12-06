@@ -24,6 +24,7 @@ public sealed class CreatePurchaseOrderCommand : IRequest<PurchaseOrderDto>, IFe
 public sealed class UpdatePurchaseOrderCommand : IRequest<PurchaseOrderDto>, ITenantWriteCommand
 {
     public Guid Id { get; init; }
+    public Guid SupplierId { get; init; }
     public Guid DeliverToLocationId { get; init; }
     public DateTime? RequiredBy { get; init; }
     public string? Notes { get; init; }

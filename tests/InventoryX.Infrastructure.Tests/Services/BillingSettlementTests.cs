@@ -1,6 +1,6 @@
 using FluentAssertions;
-using InventoryX.Application.Services.IServices;
 using InventoryX.Application.Services;
+using InventoryX.Application.Services.IServices;
 using InventoryX.Domain.Models.Tenancy;
 using InventoryX.Infrastructure.Data;
 using InventoryX.Infrastructure.Services;
@@ -22,14 +22,38 @@ public sealed class BillingSettlementTests
         await using var context = new AppDbContext(options, tenant);
         await context.Database.EnsureCreatedAsync();
         var due = DateTime.UtcNow.AddDays(-10);
-        var subscription = new Subscription { TenantId = tenant.TenantId!.Value, Status = SubscriptionStatus.PastDue,
-            CurrentPeriodStart = due.AddMonths(-1), CurrentPeriodEnd = due, GraceExpiresAt = due.AddDays(7) };
-        var period = new BillingPeriod { TenantId = subscription.TenantId, SubscriptionId = subscription.Id,
-            StartAt = due, EndAt = due.AddMonths(1), TotalAmount = 30m };
-        var intent = new PaymentIntent { TenantId = subscription.TenantId, SubscriptionId = subscription.Id,
-            BillingPeriodId = period.Id, Purpose = PaymentIntentPurpose.Recovery, TotalAmount = 30m, IdempotencyKey = "race-recovery" };
-        var attempt = new PaymentAttempt { TenantId = subscription.TenantId, PaymentIntentId = intent.Id,
-            Reference = "race-recovery-ref", Amount = 30m };
+        var subscription = new Subscription
+        {
+            TenantId = tenant.TenantId!.Value,
+            Status = SubscriptionStatus.PastDue,
+            CurrentPeriodStart = due.AddMonths(-1),
+            CurrentPeriodEnd = due,
+            GraceExpiresAt = due.AddDays(7)
+        };
+        var period = new BillingPeriod
+        {
+            TenantId = subscription.TenantId,
+            SubscriptionId = subscription.Id,
+            StartAt = due,
+            EndAt = due.AddMonths(1),
+            TotalAmount = 30m
+        };
+        var intent = new PaymentIntent
+        {
+            TenantId = subscription.TenantId,
+            SubscriptionId = subscription.Id,
+            BillingPeriodId = period.Id,
+            Purpose = PaymentIntentPurpose.Recovery,
+            TotalAmount = 30m,
+            IdempotencyKey = "race-recovery"
+        };
+        var attempt = new PaymentAttempt
+        {
+            TenantId = subscription.TenantId,
+            PaymentIntentId = intent.Id,
+            Reference = "race-recovery-ref",
+            Amount = 30m
+        };
         context.AddRange(new Tenant { Id = subscription.TenantId, Name = "Recovering shop" }, subscription, period, intent, attempt);
         await context.SaveChangesAsync();
         await using var staleContext = new AppDbContext(options, tenant);
@@ -49,21 +73,46 @@ public sealed class BillingSettlementTests
         await using var context = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
             .UseSqlite(connection).Options, tenant);
         await context.Database.EnsureCreatedAsync();
-        var old = new PaymentMethod { TenantId = tenant.TenantId!.Value,
-            Kind = PaymentMethodKind.Card, RenewalMode = PaymentRenewalMode.Automatic,
-            Provider = "paystack", MaskedIdentifier = "**** 1111", EncryptedAuthorizationCode = "v1:old" };
+        var old = new PaymentMethod
+        {
+            TenantId = tenant.TenantId!.Value,
+            Kind = PaymentMethodKind.Card,
+            RenewalMode = PaymentRenewalMode.Automatic,
+            Provider = "paystack",
+            MaskedIdentifier = "**** 1111",
+            EncryptedAuthorizationCode = "v1:old"
+        };
         old.Activate(DateTime.UtcNow.AddDays(-10));
-        var pending = new PaymentMethod { TenantId = tenant.TenantId.Value,
-            Kind = PaymentMethodKind.Card, RenewalMode = PaymentRenewalMode.Automatic,
-            Provider = "paystack", MaskedIdentifier = "Card awaiting verification" };
-        var subscription = new Subscription { TenantId = tenant.TenantId.Value,
-            CurrentPaymentMethodId = old.Id, Status = SubscriptionStatus.Active };
-        var intent = new PaymentIntent { TenantId = tenant.TenantId.Value,
-            SubscriptionId = subscription.Id, Purpose = PaymentIntentPurpose.MethodVerification,
-            TotalAmount = 1m, IdempotencyKey = "replace-1" };
-        var attempt = new PaymentAttempt { TenantId = tenant.TenantId.Value,
-            PaymentIntentId = intent.Id, PaymentMethodId = pending.Id,
-            Reference = "replacement-ref", Amount = 1m };
+        var pending = new PaymentMethod
+        {
+            TenantId = tenant.TenantId.Value,
+            Kind = PaymentMethodKind.Card,
+            RenewalMode = PaymentRenewalMode.Automatic,
+            Provider = "paystack",
+            MaskedIdentifier = "Card awaiting verification"
+        };
+        var subscription = new Subscription
+        {
+            TenantId = tenant.TenantId.Value,
+            CurrentPaymentMethodId = old.Id,
+            Status = SubscriptionStatus.Active
+        };
+        var intent = new PaymentIntent
+        {
+            TenantId = tenant.TenantId.Value,
+            SubscriptionId = subscription.Id,
+            Purpose = PaymentIntentPurpose.MethodVerification,
+            TotalAmount = 1m,
+            IdempotencyKey = "replace-1"
+        };
+        var attempt = new PaymentAttempt
+        {
+            TenantId = tenant.TenantId.Value,
+            PaymentIntentId = intent.Id,
+            PaymentMethodId = pending.Id,
+            Reference = "replacement-ref",
+            Amount = 1m
+        };
         context.AddRange(new Tenant { Id = tenant.TenantId.Value, Name = "Replacement Shop" },
             subscription, old, pending, intent, attempt);
         await context.SaveChangesAsync();
@@ -89,18 +138,47 @@ public sealed class BillingSettlementTests
             .UseSqlite(connection).Options, tenant);
         await context.Database.EnsureCreatedAsync();
         var subscription = new Subscription { TenantId = tenant.TenantId!.Value, Status = SubscriptionStatus.Trialing };
-        var period = new BillingPeriod { TenantId = subscription.TenantId, SubscriptionId = subscription.Id,
-            StartAt = DateTime.UtcNow, EndAt = DateTime.UtcNow.AddMonths(1), TotalAmount = 30m };
-        var intent = new PaymentIntent { TenantId = subscription.TenantId, SubscriptionId = subscription.Id,
-            BillingPeriodId = period.Id, Purpose = PaymentIntentPurpose.Initial,
-            TargetPlanDefinitionId = Guid.NewGuid(), TargetCycle = BillingCycle.Monthly,
-            TotalAmount = 30m, IdempotencyKey = "initial-card" };
-        var method = new PaymentMethod { TenantId = subscription.TenantId, Kind = PaymentMethodKind.Card,
-            RenewalMode = PaymentRenewalMode.Automatic, Provider = "paystack", MaskedIdentifier = "Card" };
-        var attempt = new PaymentAttempt { TenantId = subscription.TenantId, PaymentIntentId = intent.Id,
-            PaymentMethodId = method.Id, Reference = "card-ref", Amount = 30m };
-        context.AddRange(new Tenant { Id = subscription.TenantId, Name = "Card Shop",
-            BillingEmail = "owner@example.com" }, subscription, period, intent, method, attempt);
+        var period = new BillingPeriod
+        {
+            TenantId = subscription.TenantId,
+            SubscriptionId = subscription.Id,
+            StartAt = DateTime.UtcNow,
+            EndAt = DateTime.UtcNow.AddMonths(1),
+            TotalAmount = 30m
+        };
+        var intent = new PaymentIntent
+        {
+            TenantId = subscription.TenantId,
+            SubscriptionId = subscription.Id,
+            BillingPeriodId = period.Id,
+            Purpose = PaymentIntentPurpose.Initial,
+            TargetPlanDefinitionId = Guid.NewGuid(),
+            TargetCycle = BillingCycle.Monthly,
+            TotalAmount = 30m,
+            IdempotencyKey = "initial-card"
+        };
+        var method = new PaymentMethod
+        {
+            TenantId = subscription.TenantId,
+            Kind = PaymentMethodKind.Card,
+            RenewalMode = PaymentRenewalMode.Automatic,
+            Provider = "paystack",
+            MaskedIdentifier = "Card"
+        };
+        var attempt = new PaymentAttempt
+        {
+            TenantId = subscription.TenantId,
+            PaymentIntentId = intent.Id,
+            PaymentMethodId = method.Id,
+            Reference = "card-ref",
+            Amount = 30m
+        };
+        context.AddRange(new Tenant
+        {
+            Id = subscription.TenantId,
+            Name = "Card Shop",
+            BillingEmail = "owner@example.com"
+        }, subscription, period, intent, method, attempt);
         await context.SaveChangesAsync();
         var protector = new FakeProtector();
         var service = new BillingSettlementService(context, tenant, protector);
@@ -131,21 +209,38 @@ public sealed class BillingSettlementTests
         var subscription = new Subscription { TenantId = tenant.TenantId!.Value, Status = SubscriptionStatus.PastDue };
         var period = new BillingPeriod
         {
-            TenantId = subscription.TenantId, SubscriptionId = subscription.Id, StartAt = start,
-            EndAt = start.AddMonths(1), TotalAmount = 30m, BaseAmount = 25m, TaxAmount = 5m,
+            TenantId = subscription.TenantId,
+            SubscriptionId = subscription.Id,
+            StartAt = start,
+            EndAt = start.AddMonths(1),
+            TotalAmount = 30m,
+            BaseAmount = 25m,
+            TaxAmount = 5m,
         };
         var intent = new PaymentIntent
         {
-            TenantId = subscription.TenantId, SubscriptionId = subscription.Id, BillingPeriodId = period.Id,
-            Purpose = PaymentIntentPurpose.Renewal, TotalAmount = 30m, BaseAmount = 25m, TaxAmount = 5m,
+            TenantId = subscription.TenantId,
+            SubscriptionId = subscription.Id,
+            BillingPeriodId = period.Id,
+            Purpose = PaymentIntentPurpose.Renewal,
+            TotalAmount = 30m,
+            BaseAmount = 25m,
+            TaxAmount = 5m,
             IdempotencyKey = "renewal-1",
         };
         var attempt = new PaymentAttempt
         {
-            TenantId = subscription.TenantId, PaymentIntentId = intent.Id, Reference = "pay-1", Amount = 30m,
+            TenantId = subscription.TenantId,
+            PaymentIntentId = intent.Id,
+            Reference = "pay-1",
+            Amount = 30m,
         };
-        context.AddRange(new Tenant { Id = subscription.TenantId, Name = "Renewal Shop",
-            BillingEmail = "owner@example.com" }, subscription, period, intent, attempt);
+        context.AddRange(new Tenant
+        {
+            Id = subscription.TenantId,
+            Name = "Renewal Shop",
+            BillingEmail = "owner@example.com"
+        }, subscription, period, intent, attempt);
         await context.SaveChangesAsync();
 
         var service = new BillingSettlementService(context, tenant);

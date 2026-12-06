@@ -23,7 +23,10 @@ public sealed class CreateStockTransferCommandHandler(IAppDbContext context) : I
             ToLocationId = request.ToLocationId,
             Lines = request.Lines.Select(line => new StockTransferLine
             {
-                ProductId = line.ProductId, VariantId = line.VariantId, BatchId = line.BatchId, QtyDispatched = line.Quantity,
+                ProductId = line.ProductId,
+                VariantId = line.VariantId,
+                BatchId = line.BatchId,
+                QtyDispatched = line.Quantity,
             }).ToList(),
         };
         context.StockTransfers.Add(transfer);
@@ -38,6 +41,8 @@ public sealed class DispatchStockTransferCommandHandler(IAppDbContext context, I
     public async Task<StockTransferResult> Handle(DispatchStockTransferCommand request, CancellationToken cancellationToken)
     {
         var transfer = await StockTransferLookup.GetTransfer(context, request.TransferId, cancellationToken);
+        if (transfer.ProtocolVersion != StockTransferProtocolVersion.LegacyV1)
+            throw new ConflictException("Use the v2 transfer route for incremental transfers.");
         if (transfer.Status != StockTransferStatus.Draft)
             throw new ConflictException("Only a draft transfer can be dispatched.");
         await ledger.AppendAsync(transfer.Lines.Select(line => new StockMovementRequest(
@@ -61,8 +66,12 @@ public sealed class ReceiveStockTransferCommandHandler(IAppDbContext context, IS
     public async Task<StockTransferResult> Handle(ReceiveStockTransferCommand request, CancellationToken cancellationToken)
     {
         var transfer = await StockTransferLookup.GetTransfer(context, request.TransferId, cancellationToken);
+        if (transfer.ProtocolVersion != StockTransferProtocolVersion.LegacyV1)
+            throw new ConflictException("Use the v2 transfer route for incremental transfers.");
         if (transfer.Status != StockTransferStatus.Dispatched)
             throw new ConflictException("Only a dispatched transfer can be received.");
+        if (request.Lines.Select(line => line.LineId).Distinct().Count() != request.Lines.Count)
+            throw new FluentValidation.ValidationException("A transfer line can only be received once per request.");
         var received = request.Lines.ToDictionary(line => line.LineId, line => line.QuantityReceived);
         if (received.Count != transfer.Lines.Count || transfer.Lines.Any(line => !received.TryGetValue(line.Id, out var qty) || qty < 0 || qty > line.QtyDispatched))
             throw new FluentValidation.ValidationException("Every line must be received with a quantity between zero and the dispatched amount.");

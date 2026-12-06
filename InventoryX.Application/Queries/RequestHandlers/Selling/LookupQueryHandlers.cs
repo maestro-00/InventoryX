@@ -42,7 +42,7 @@ namespace InventoryX.Application.Queries.RequestHandlers.Selling
                 .OrderByDescending(s => s.OccurredAt)
                 .Take(20)
                 .ToListAsync(cancellationToken);
-            return sales.Select(SaleMapping.ToDto).ToList();
+            return sales.Select(sale => SaleMapping.ToDto(sale)).ToList();
         }
     }
 

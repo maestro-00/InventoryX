@@ -22,9 +22,11 @@ public static class BillingCollectionReservation
             throw new ConflictException("A payment is already awaiting confirmation. Check billing status before retrying.");
         context.BillingIdempotencyRecords.Add(new BillingIdempotencyRecord
         {
-            TenantId = intent.TenantId, Key = Key(intent.SubscriptionId),
+            TenantId = intent.TenantId,
+            Key = Key(intent.SubscriptionId),
             RequestHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(intent.Id.ToString("N")))),
-            ResponseJson = JsonSerializer.Serialize(intent.Id), CompletedAt = DateTime.UtcNow,
+            ResponseJson = JsonSerializer.Serialize(intent.Id),
+            CompletedAt = DateTime.UtcNow,
         });
     }
 

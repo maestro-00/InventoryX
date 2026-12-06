@@ -403,3 +403,8 @@ FodyWeavers.xsd
 # Local secrets (use docs/deploy/env.example as template)
 .env
 .env.local
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db
+*.swp

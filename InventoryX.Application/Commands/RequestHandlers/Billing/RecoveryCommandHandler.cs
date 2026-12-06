@@ -22,9 +22,13 @@ public sealed class StartRecoveryCommandHandler(
         if (string.IsNullOrWhiteSpace(request.IdempotencyKey) || request.IdempotencyKey.Length > 200)
             throw new ConflictException("A valid Idempotency-Key is required.");
         var actionKey = "__billing:recovery:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(request.IdempotencyKey)));
-        var requestHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new {
-            kind = request.MethodKind.Trim().ToLowerInvariant(), request.Provider, request.PhoneNumber,
-            request.ExpectedTotalAmount, request.ExpectedCurrency,
+        var requestHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
+        {
+            kind = request.MethodKind.Trim().ToLowerInvariant(),
+            request.Provider,
+            request.PhoneNumber,
+            request.ExpectedTotalAmount,
+            request.ExpectedCurrency,
         }))));
         var claim = await context.BillingIdempotencyRecords.SingleOrDefaultAsync(r => r.Key == actionKey, cancellationToken);
         if (claim is not null && claim.RequestHash != requestHash)
@@ -67,8 +71,14 @@ public sealed class StartRecoveryCommandHandler(
         if (!MatchesPreview(request, quote)) throw new RecoveryQuoteChangedException();
         if (claim is null)
         {
-            claim = new BillingIdempotencyRecord { TenantId = subscription.TenantId, Key = actionKey,
-                RequestHash = requestHash, ResponseJson = JsonSerializer.Serialize(quote.Id), CompletedAt = now };
+            claim = new BillingIdempotencyRecord
+            {
+                TenantId = subscription.TenantId,
+                Key = actionKey,
+                RequestHash = requestHash,
+                ResponseJson = JsonSerializer.Serialize(quote.Id),
+                CompletedAt = now
+            };
             context.BillingIdempotencyRecords.Add(claim);
         }
         if (!await context.BillingQuotes.AnyAsync(q => q.Id == quote.Id, cancellationToken)) context.BillingQuotes.Add(quote);
@@ -93,7 +103,14 @@ public sealed class StartRecoveryCommandHandler(
     {
         var result = await paymentIntent.Handle(new CreatePaymentIntentCommand(quote.Id, request.MethodKind,
             request.Provider, request.PhoneNumber, request.IdempotencyKey), cancellationToken);
-        return result with { Amount = quote.TotalAmount, Currency = quote.Currency, PeriodStart = quote.EffectiveAt,
-            PeriodEnd = quote.NextRenewalAt, BillingAnchor = anchor, NextRenewalAt = quote.NextRenewalAt };
+        return result with
+        {
+            Amount = quote.TotalAmount,
+            Currency = quote.Currency,
+            PeriodStart = quote.EffectiveAt,
+            PeriodEnd = quote.NextRenewalAt,
+            BillingAnchor = anchor,
+            NextRenewalAt = quote.NextRenewalAt
+        };
     }
 }

@@ -38,21 +38,21 @@ public sealed class ReportExportService : IReportExportService
         var sheet = workbook.Worksheets.Add(SafeSheetName(reportType));
         for (var column = 0; column < headers.Count; column++) sheet.Cell(1, column + 1).Value = headers[column];
         for (var rowIndex = 0; rowIndex < rows.Count; rowIndex++)
-        for (var column = 0; column < headers.Count; column++)
-        {
-            var value = rows[rowIndex].GetValueOrDefault(headers[column]);
-            sheet.Cell(rowIndex + 2, column + 1).Value = value switch
+            for (var column = 0; column < headers.Count; column++)
             {
-                null => Blank.Value,
-                decimal number => number,
-                double number => number,
-                int number => number,
-                long number => number,
-                DateTime date => date,
-                bool flag => flag,
-                _ => Format(value),
-            };
-        }
+                var value = rows[rowIndex].GetValueOrDefault(headers[column]);
+                sheet.Cell(rowIndex + 2, column + 1).Value = value switch
+                {
+                    null => Blank.Value,
+                    decimal number => number,
+                    double number => number,
+                    int number => number,
+                    long number => number,
+                    DateTime date => date,
+                    bool flag => flag,
+                    _ => Format(value),
+                };
+            }
         sheet.Row(1).Style.Font.Bold = true;
         sheet.Columns().AdjustToContents();
         using var stream = new MemoryStream();

@@ -74,20 +74,32 @@ public sealed class BillingLedgerTests
         var start = new DateTime(2026, 2, 28, 10, 0, 0, DateTimeKind.Utc);
         var period = new BillingPeriod
         {
-            TenantId = tenantId, SubscriptionId = subscription.Id, StartAt = start,
+            TenantId = tenantId,
+            SubscriptionId = subscription.Id,
+            StartAt = start,
             EndAt = new DateTime(2026, 3, 31, 10, 0, 0, DateTimeKind.Utc),
-            Cycle = BillingCycle.Monthly, TotalAmount = 50m, Currency = "GHS",
+            Cycle = BillingCycle.Monthly,
+            TotalAmount = 50m,
+            Currency = "GHS",
         };
         var intent = new PaymentIntent
         {
-            TenantId = tenantId, SubscriptionId = subscription.Id, BillingPeriodId = period.Id,
-            Purpose = PaymentIntentPurpose.Renewal, TotalAmount = 50m, Currency = "GHS",
+            TenantId = tenantId,
+            SubscriptionId = subscription.Id,
+            BillingPeriodId = period.Id,
+            Purpose = PaymentIntentPurpose.Renewal,
+            TotalAmount = 50m,
+            Currency = "GHS",
         };
         intent.MarkFailed();
         var attempt = new PaymentAttempt
         {
-            TenantId = tenantId, PaymentIntentId = intent.Id, Reference = "renewal-reference",
-            Amount = 50m, Currency = "GHS", Status = PaymentAttemptStatus.Unknown,
+            TenantId = tenantId,
+            PaymentIntentId = intent.Id,
+            Reference = "renewal-reference",
+            Amount = 50m,
+            Currency = "GHS",
+            Status = PaymentAttemptStatus.Unknown,
         };
         var confirmedAt = start.AddDays(2);
         SubscriptionStateMachine.SettleVerifiedPayment(subscription, period, intent, attempt, 50m, "GHS", confirmedAt, confirmedAt)
@@ -108,17 +120,26 @@ public sealed class BillingLedgerTests
         var subscription = new Subscription { TenantId = tenantId, Status = SubscriptionStatus.PastDue };
         var period = new BillingPeriod
         {
-            TenantId = tenantId, SubscriptionId = subscription.Id,
-            StartAt = DateTime.UtcNow, EndAt = DateTime.UtcNow.AddMonths(1), TotalAmount = 50m,
+            TenantId = tenantId,
+            SubscriptionId = subscription.Id,
+            StartAt = DateTime.UtcNow,
+            EndAt = DateTime.UtcNow.AddMonths(1),
+            TotalAmount = 50m,
         };
         var intent = new PaymentIntent
         {
-            TenantId = tenantId, SubscriptionId = subscription.Id, BillingPeriodId = period.Id,
-            Purpose = PaymentIntentPurpose.Renewal, TotalAmount = 50m,
+            TenantId = tenantId,
+            SubscriptionId = subscription.Id,
+            BillingPeriodId = period.Id,
+            Purpose = PaymentIntentPurpose.Renewal,
+            TotalAmount = 50m,
         };
         var attempt = new PaymentAttempt
         {
-            TenantId = tenantId, PaymentIntentId = intent.Id, Reference = "wrong-amount", Amount = 50m,
+            TenantId = tenantId,
+            PaymentIntentId = intent.Id,
+            Reference = "wrong-amount",
+            Amount = 50m,
         };
         FluentActions.Invoking(() => SubscriptionStateMachine.SettleVerifiedPayment(
                 subscription, period, intent, attempt, 49m, "GHS", DateTime.UtcNow, DateTime.UtcNow))
@@ -138,24 +159,37 @@ public sealed class BillingLedgerTests
         var end = new DateTime(2026, 2, 28, 10, 0, 0, DateTimeKind.Utc);
         var subscription = new Subscription
         {
-            TenantId = tenantId, PlanDefinitionId = priorPlan, BillingAnchor = start,
-            CurrentPeriodStart = start, CurrentPeriodEnd = end, Status = SubscriptionStatus.Active,
+            TenantId = tenantId,
+            PlanDefinitionId = priorPlan,
+            BillingAnchor = start,
+            CurrentPeriodStart = start,
+            CurrentPeriodEnd = end,
+            Status = SubscriptionStatus.Active,
         };
         var period = new BillingPeriod
         {
-            TenantId = tenantId, SubscriptionId = subscription.Id, StartAt = start,
-            EndAt = end, TotalAmount = 50m,
+            TenantId = tenantId,
+            SubscriptionId = subscription.Id,
+            StartAt = start,
+            EndAt = end,
+            TotalAmount = 50m,
         };
         period.MarkPaid(start);
         var intent = new PaymentIntent
         {
-            TenantId = tenantId, SubscriptionId = subscription.Id, BillingPeriodId = period.Id,
-            Purpose = PaymentIntentPurpose.Upgrade, TotalAmount = 20m,
+            TenantId = tenantId,
+            SubscriptionId = subscription.Id,
+            BillingPeriodId = period.Id,
+            Purpose = PaymentIntentPurpose.Upgrade,
+            TotalAmount = 20m,
             TargetPlanDefinitionId = upgradedPlan,
         };
         var attempt = new PaymentAttempt
         {
-            TenantId = tenantId, PaymentIntentId = intent.Id, Reference = "upgrade-reference", Amount = 20m,
+            TenantId = tenantId,
+            PaymentIntentId = intent.Id,
+            Reference = "upgrade-reference",
+            Amount = 20m,
         };
         SubscriptionStateMachine.SettleVerifiedPayment(subscription, period, intent, attempt, 20m, "GHS", start.AddDays(15), start.AddDays(15))
             .Should().BeTrue();
@@ -173,23 +207,36 @@ public sealed class BillingLedgerTests
         var currentEnd = currentStart.AddMonths(1);
         var subscription = new Subscription
         {
-            TenantId = tenantId, Status = SubscriptionStatus.ReadOnly,
-            CurrentPeriodStart = currentStart.AddMonths(-1), CurrentPeriodEnd = currentStart,
+            TenantId = tenantId,
+            Status = SubscriptionStatus.ReadOnly,
+            CurrentPeriodStart = currentStart.AddMonths(-1),
+            CurrentPeriodEnd = currentStart,
         };
         var current = new BillingPeriod
         {
-            TenantId = tenantId, SubscriptionId = subscription.Id,
-            StartAt = currentStart, EndAt = currentEnd, TotalAmount = 50m, Currency = "GHS",
+            TenantId = tenantId,
+            SubscriptionId = subscription.Id,
+            StartAt = currentStart,
+            EndAt = currentEnd,
+            TotalAmount = 50m,
+            Currency = "GHS",
         };
         var intent = new PaymentIntent
         {
-            TenantId = tenantId, SubscriptionId = subscription.Id, BillingPeriodId = current.Id,
-            Purpose = PaymentIntentPurpose.Recovery, TotalAmount = 50m, Currency = "GHS",
+            TenantId = tenantId,
+            SubscriptionId = subscription.Id,
+            BillingPeriodId = current.Id,
+            Purpose = PaymentIntentPurpose.Recovery,
+            TotalAmount = 50m,
+            Currency = "GHS",
         };
         var attempt = new PaymentAttempt
         {
-            TenantId = tenantId, PaymentIntentId = intent.Id, Reference = "recovery-reference",
-            Amount = 50m, Currency = "GHS",
+            TenantId = tenantId,
+            PaymentIntentId = intent.Id,
+            Reference = "recovery-reference",
+            Amount = 50m,
+            Currency = "GHS",
         };
 
         SubscriptionStateMachine.SettleVerifiedPayment(subscription, current, intent, attempt,

@@ -140,14 +140,14 @@ public sealed class ReportScheduleWorkerTests : IDisposable
         ReportCadence cadence,
         DateTime nextRunAt,
         params string[] recipients) => new()
-    {
-        TenantId = _tenantId,
-        ReportType = reportType,
-        Cadence = cadence,
-        Format = reportType == "sales" ? "xlsx" : "csv",
-        RecipientsJson = JsonSerializer.Serialize(recipients),
-        NextRunAt = nextRunAt,
-    };
+        {
+            TenantId = _tenantId,
+            ReportType = reportType,
+            Cadence = cadence,
+            Format = reportType == "sales" ? "xlsx" : "csv",
+            RecipientsJson = JsonSerializer.Serialize(recipients),
+            NextRunAt = nextRunAt,
+        };
 
     private ServiceProvider Services(
         IAppDbContext context,

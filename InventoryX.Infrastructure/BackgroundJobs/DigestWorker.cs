@@ -109,9 +109,14 @@ public sealed class DigestProcessor(
 
         context.NotificationDigestDeliveries.Add(new NotificationDigestDelivery
         {
-            UserId = userId, DigestType = digestType, PeriodKey = periodKey,
-            PeriodStart = start, PeriodEnd = end, ProcessedAt = utcNow,
-            NotificationCount = notifications.Count, OccurrenceCount = occurrences,
+            UserId = userId,
+            DigestType = digestType,
+            PeriodKey = periodKey,
+            PeriodStart = start,
+            PeriodEnd = end,
+            ProcessedAt = utcNow,
+            NotificationCount = notifications.Count,
+            OccurrenceCount = occurrences,
         });
         await context.SaveChangesAsync(cancellationToken);
     }

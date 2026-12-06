@@ -1,6 +1,6 @@
-using FluentAssertions;
 using System.Security.Cryptography;
 using System.Text;
+using FluentAssertions;
 using InventoryX.Application.Options;
 using InventoryX.Application.Services.IServices;
 using InventoryX.Domain.Models.Tenancy;
@@ -43,22 +43,49 @@ public sealed class PaystackWebhookTests
         await context.Database.EnsureCreatedAsync();
         var tenantId = Guid.NewGuid();
         var subscription = new Subscription { TenantId = tenantId, Status = SubscriptionStatus.Trialing };
-        var period = new BillingPeriod { TenantId = tenantId, SubscriptionId = subscription.Id,
-            StartAt = DateTime.UtcNow, EndAt = DateTime.UtcNow.AddMonths(1), TotalAmount = 30m };
-        var intent = new PaymentIntent { TenantId = tenantId, SubscriptionId = subscription.Id,
-            BillingPeriodId = period.Id, Purpose = PaymentIntentPurpose.Initial, TotalAmount = 30m,
-            TargetPlanDefinitionId = Guid.NewGuid(), TargetCycle = BillingCycle.Monthly,
-            IdempotencyKey = "webhook-async" };
-        var method = new PaymentMethod { TenantId = tenantId, Kind = PaymentMethodKind.Card,
-            RenewalMode = PaymentRenewalMode.Automatic, Provider = "paystack",
-            MaskedIdentifier = "Card awaiting verification" };
-        var attempt = new PaymentAttempt { TenantId = tenantId, PaymentIntentId = intent.Id,
-            PaymentMethodId = method.Id, Reference = "webhook-async-reference", Amount = 30m };
+        var period = new BillingPeriod
+        {
+            TenantId = tenantId,
+            SubscriptionId = subscription.Id,
+            StartAt = DateTime.UtcNow,
+            EndAt = DateTime.UtcNow.AddMonths(1),
+            TotalAmount = 30m
+        };
+        var intent = new PaymentIntent
+        {
+            TenantId = tenantId,
+            SubscriptionId = subscription.Id,
+            BillingPeriodId = period.Id,
+            Purpose = PaymentIntentPurpose.Initial,
+            TotalAmount = 30m,
+            TargetPlanDefinitionId = Guid.NewGuid(),
+            TargetCycle = BillingCycle.Monthly,
+            IdempotencyKey = "webhook-async"
+        };
+        var method = new PaymentMethod
+        {
+            TenantId = tenantId,
+            Kind = PaymentMethodKind.Card,
+            RenewalMode = PaymentRenewalMode.Automatic,
+            Provider = "paystack",
+            MaskedIdentifier = "Card awaiting verification"
+        };
+        var attempt = new PaymentAttempt
+        {
+            TenantId = tenantId,
+            PaymentIntentId = intent.Id,
+            PaymentMethodId = method.Id,
+            Reference = "webhook-async-reference",
+            Amount = 30m
+        };
         context.AddRange(new Tenant { Id = tenantId, Name = "Webhook Shop" },
             subscription, period, intent, method, attempt);
         await context.SaveChangesAsync();
-        var gateway = new FakePaymentGateway { Result = new PaymentVerificationResult(
-            attempt.Reference, "success", 30m, "GHS", null, DateTime.UtcNow) };
+        var gateway = new FakePaymentGateway
+        {
+            Result = new PaymentVerificationResult(
+            attempt.Reference, "success", 30m, "GHS", null, DateTime.UtcNow)
+        };
         var processor = new PaystackWebhookProcessor(context,
             Options.Create(new PaystackOptions { SecretKey = "sk_test" }), new FakeInvoiceService(),
             gateway, tenantContext, new BillingSettlementService(context, tenantContext));
@@ -71,8 +98,10 @@ public sealed class PaystackWebhookTests
 
         context.PaystackEventInbox.AddRange(Enumerable.Range(0, 51).Select(index => new PaystackEventInbox
         {
-            ProviderEventId = $"unknown-{index}", PayloadHash = $"unknown-{index}",
-            Reference = $"unknown-{index}", EventType = "charge.success",
+            ProviderEventId = $"unknown-{index}",
+            PayloadHash = $"unknown-{index}",
+            Reference = $"unknown-{index}",
+            EventType = "charge.success",
             ReceivedAt = DateTime.UtcNow.AddMinutes(-1),
         }));
         await context.SaveChangesAsync();
@@ -176,25 +205,38 @@ public sealed class PaystackWebhookTests
         var subscription = new Subscription { TenantId = tenantId, Status = SubscriptionStatus.Trialing };
         var period = new BillingPeriod
         {
-            TenantId = tenantId, SubscriptionId = subscription.Id, StartAt = start,
-            EndAt = start.AddMonths(1), TotalAmount = 30m,
+            TenantId = tenantId,
+            SubscriptionId = subscription.Id,
+            StartAt = start,
+            EndAt = start.AddMonths(1),
+            TotalAmount = 30m,
         };
         var intent = new PaymentIntent
         {
-            TenantId = tenantId, SubscriptionId = subscription.Id, BillingPeriodId = period.Id,
-            Purpose = PaymentIntentPurpose.Initial, TotalAmount = 30m,
-            TargetPlanDefinitionId = Guid.NewGuid(), TargetCycle = BillingCycle.Monthly,
+            TenantId = tenantId,
+            SubscriptionId = subscription.Id,
+            BillingPeriodId = period.Id,
+            Purpose = PaymentIntentPurpose.Initial,
+            TotalAmount = 30m,
+            TargetPlanDefinitionId = Guid.NewGuid(),
+            TargetCycle = BillingCycle.Monthly,
             IdempotencyKey = "initial-1",
         };
         var attempt = new PaymentAttempt
         {
-            TenantId = tenantId, PaymentIntentId = intent.Id, Reference = "initial-reference", Amount = 30m,
+            TenantId = tenantId,
+            PaymentIntentId = intent.Id,
+            Reference = "initial-reference",
+            Amount = 30m,
         };
         context.AddRange(new Tenant { Id = tenantId, Name = "Known Reference Shop" },
             subscription, period, intent, attempt);
         await context.SaveChangesAsync();
-        var gateway = new FakePaymentGateway { Result = new PaymentVerificationResult(
-            "initial-reference", "success", 30m, "GHS", null, DateTime.UtcNow) };
+        var gateway = new FakePaymentGateway
+        {
+            Result = new PaymentVerificationResult(
+            "initial-reference", "success", 30m, "GHS", null, DateTime.UtcNow)
+        };
         var processor = new PaystackWebhookProcessor(context,
             Options.Create(new PaystackOptions { SecretKey = "sk_test" }), new FakeInvoiceService(),
             gateway, tenantContext, new BillingSettlementService(context, tenantContext));
@@ -224,20 +266,54 @@ public sealed class PaystackWebhookTests
         var tenantId = db.TenantContext.TenantId!.Value;
         var due = DateTime.UtcNow.AddHours(-2);
         var plan = new PlanDefinition { Name = "Paid", MonthlyPrice = 30m };
-        var method = new PaymentMethod { TenantId = tenantId, Kind = PaymentMethodKind.Card,
-            EncryptedAuthorizationCode = "v1:AUTH_existing", MaskedIdentifier = "**** 4242" };
+        var method = new PaymentMethod
+        {
+            TenantId = tenantId,
+            Kind = PaymentMethodKind.Card,
+            EncryptedAuthorizationCode = "v1:AUTH_existing",
+            MaskedIdentifier = "**** 4242"
+        };
         method.Activate(due.AddMonths(-1));
-        var subscription = new Subscription { TenantId = tenantId, PlanDefinitionId = plan.Id,
-            Status = SubscriptionStatus.Active, CurrentPaymentMethodId = method.Id,
-            BillingAnchor = due.AddMonths(-1), CurrentPeriodStart = due.AddMonths(-1), CurrentPeriodEnd = due };
-        var period = new BillingPeriod { TenantId = tenantId, SubscriptionId = subscription.Id, PlanDefinitionId = plan.Id,
-            StartAt = due, EndAt = due.AddMonths(1), BaseAmount = 30m, TotalAmount = 30m };
-        var intent = new PaymentIntent { TenantId = tenantId, SubscriptionId = subscription.Id,
-            BillingPeriodId = period.Id, Purpose = PaymentIntentPurpose.Renewal, BaseAmount = 30m,
-            TotalAmount = 30m, IdempotencyKey = "renewal-failure" };
-        var attempt = new PaymentAttempt { TenantId = tenantId, PaymentIntentId = intent.Id,
-            PaymentMethodId = method.Id, Reference = "renewal-failure-ref", Amount = 30m,
-            InitiatedAt = due, CreatedAt = due };
+        var subscription = new Subscription
+        {
+            TenantId = tenantId,
+            PlanDefinitionId = plan.Id,
+            Status = SubscriptionStatus.Active,
+            CurrentPaymentMethodId = method.Id,
+            BillingAnchor = due.AddMonths(-1),
+            CurrentPeriodStart = due.AddMonths(-1),
+            CurrentPeriodEnd = due
+        };
+        var period = new BillingPeriod
+        {
+            TenantId = tenantId,
+            SubscriptionId = subscription.Id,
+            PlanDefinitionId = plan.Id,
+            StartAt = due,
+            EndAt = due.AddMonths(1),
+            BaseAmount = 30m,
+            TotalAmount = 30m
+        };
+        var intent = new PaymentIntent
+        {
+            TenantId = tenantId,
+            SubscriptionId = subscription.Id,
+            BillingPeriodId = period.Id,
+            Purpose = PaymentIntentPurpose.Renewal,
+            BaseAmount = 30m,
+            TotalAmount = 30m,
+            IdempotencyKey = "renewal-failure"
+        };
+        var attempt = new PaymentAttempt
+        {
+            TenantId = tenantId,
+            PaymentIntentId = intent.Id,
+            PaymentMethodId = method.Id,
+            Reference = "renewal-failure-ref",
+            Amount = 30m,
+            InitiatedAt = due,
+            CreatedAt = due
+        };
         attempt.MarkUnknown();
         context.AddRange(new Tenant { Id = tenantId, Name = "Shop", BillingEmail = "OWNER@example.com" },
             new InventoryX.Domain.Models.User { Id = "owner", TenantId = tenantId, IsOwner = true, Email = "owner@example.com" },

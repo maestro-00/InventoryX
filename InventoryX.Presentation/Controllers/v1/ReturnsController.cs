@@ -1,9 +1,9 @@
 using InventoryX.Application.Commands.Requests.Selling;
 using InventoryX.Application.DTOs.Selling;
+using InventoryX.Presentation.Swagger;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using InventoryX.Presentation.Swagger;
 
 namespace InventoryX.Presentation.Controllers.v1;
 

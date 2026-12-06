@@ -50,7 +50,8 @@ namespace InventoryX.Application.Commands.RequestHandlers.Selling
             string refundTenderName,
             string? authorizedBy,
             string? reason,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            bool approvedByReviewedGrant = false)
         {
             var sale = await context.Sales
                 .Include(s => s.Lines)
@@ -115,7 +116,9 @@ namespace InventoryX.Application.Commands.RequestHandlers.Selling
             var threshold = tenant?.ReturnAuthorizationThreshold;
             var requiresAuth = threshold is not null && ret.RefundTotal > threshold;
             ret.AuthorizationRequired = requiresAuth;
-            if (requiresAuth && string.IsNullOrWhiteSpace(authorizedBy))
+            // Legacy v1's free-form AuthorizedBy value is not evidence of manager consent.
+            // Only the guarded v2 approval grant may satisfy this gate.
+            if (requiresAuth && !approvedByReviewedGrant)
                 throw new ApprovalRequiredException(
                     $"Refunds above {threshold} require manager authorization.", ret.Id);
             ret.Status = ReturnStatus.Completed;

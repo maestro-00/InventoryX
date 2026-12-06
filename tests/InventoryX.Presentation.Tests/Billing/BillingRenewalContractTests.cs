@@ -53,20 +53,38 @@ public sealed class BillingRenewalContractTests
                 new Tenant { Id = otherTenant, Name = "Other" });
             context.Subscriptions.AddRange(ownSubscription, otherSubscription);
             context.PaymentMethods.AddRange(
-                new PaymentMethod { TenantId = ownTenant, Kind = PaymentMethodKind.MobileMoney,
-                    RenewalMode = PaymentRenewalMode.OwnerApproval, Provider = "mtn",
-                    MaskedIdentifier = "***4567", EncryptedPhoneNumber = "v1:secret-own" },
-                new PaymentMethod { TenantId = otherTenant, Kind = PaymentMethodKind.Card,
-                    RenewalMode = PaymentRenewalMode.Automatic, Provider = "paystack",
-                    MaskedIdentifier = "**** 9999", EncryptedAuthorizationCode = "v1:secret-other" });
+                new PaymentMethod
+                {
+                    TenantId = ownTenant,
+                    Kind = PaymentMethodKind.MobileMoney,
+                    RenewalMode = PaymentRenewalMode.OwnerApproval,
+                    Provider = "mtn",
+                    MaskedIdentifier = "***4567",
+                    EncryptedPhoneNumber = "v1:secret-own"
+                },
+                new PaymentMethod
+                {
+                    TenantId = otherTenant,
+                    Kind = PaymentMethodKind.Card,
+                    RenewalMode = PaymentRenewalMode.Automatic,
+                    Provider = "paystack",
+                    MaskedIdentifier = "**** 9999",
+                    EncryptedAuthorizationCode = "v1:secret-other"
+                });
             var invoices = Enumerable.Range(1, 3).Select(index => new BillingInvoice
             {
-                TenantId = ownTenant, SubscriptionId = ownSubscription.Id, Number = $"OWN-{index}",
+                TenantId = ownTenant,
+                SubscriptionId = ownSubscription.Id,
+                Number = $"OWN-{index}",
                 PdfContent = Convert.ToBase64String(Encoding.ASCII.GetBytes("%PDF-1.4\n%%EOF")),
             }).ToArray();
-            var foreign = new BillingInvoice { TenantId = otherTenant,
-                SubscriptionId = otherSubscription.Id, Number = "OTHER-1",
-                PdfContent = invoices[0].PdfContent };
+            var foreign = new BillingInvoice
+            {
+                TenantId = otherTenant,
+                SubscriptionId = otherSubscription.Id,
+                Number = "OTHER-1",
+                PdfContent = invoices[0].PdfContent
+            };
             context.BillingInvoices.AddRange(invoices);
             context.BillingInvoices.Add(foreign);
             await context.SaveChangesAsync();

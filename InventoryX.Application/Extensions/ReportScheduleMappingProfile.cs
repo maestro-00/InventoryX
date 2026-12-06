@@ -10,6 +10,7 @@ public sealed class ReportScheduleMappingProfile : Profile
     public ReportScheduleMappingProfile()
     {
         CreateMap<ReportSchedule, ReportScheduleDto>()
+            .ForCtorParam(nameof(ReportScheduleDto.IsEnabled), options => options.MapFrom(source => source.IsActive))
             .ForCtorParam(nameof(ReportScheduleDto.Recipients), options =>
                 options.MapFrom(source => DeserializeRecipients(source.RecipientsJson)));
     }

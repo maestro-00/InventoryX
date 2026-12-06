@@ -1,11 +1,15 @@
 using System.Text;
+using System.Threading.RateLimiting;
 using InventoryX.Application.Extensions;
 using InventoryX.Application.Options;
 using InventoryX.Domain.Models;
 using InventoryX.Infrastructure.Data;
 using InventoryX.Infrastructure.Data.Seed;
 using InventoryX.Presentation.Authentication;
+using InventoryX.Presentation.Health;
 using InventoryX.Presentation.Middleware;
+using InventoryX.Presentation.Swagger;
+using MediatR;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.HttpOverrides;
@@ -14,10 +18,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using Serilog;
-using MediatR;
-using InventoryX.Presentation.Swagger;
-using InventoryX.Presentation.Health;
-using System.Threading.RateLimiting;
 
 namespace InventoryX.Presentation.Configuration
 {
@@ -30,7 +30,7 @@ namespace InventoryX.Presentation.Configuration
             services.Configure<ForwardedHeadersOptions>(options =>
             {
                 options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
-                options.KnownNetworks.Clear();
+                options.KnownIPNetworks.Clear();
                 options.KnownProxies.Clear();
             });
 
@@ -84,9 +84,9 @@ namespace InventoryX.Presentation.Configuration
                 });
                 opt.SwaggerDoc("v2", new OpenApiInfo
                 {
-                    Title = "InventoryX Billing API",
+                    Title = "InventoryX API",
                     Version = "v2",
-                    Description = "Owner billing and payment flows.",
+                    Description = "Versioned guarded sale, after-sale, approval, operation-status, billing, and payment flows.",
                 });
                 opt.DocInclusionPredicate((version, api) =>
                     api.RelativePath?.StartsWith($"api/{version}/", StringComparison.OrdinalIgnoreCase) == true);
@@ -113,7 +113,7 @@ namespace InventoryX.Presentation.Configuration
                     opt.IncludeXmlComments(applicationXml);
             });
 
-           // This ensures Identity properly configures the authentication schemes
+            // This ensures Identity properly configures the authentication schemes
             services.AddIdentity<User, IdentityRole>()
                 .AddEntityFrameworkStores<AppDbContext>()
                 .AddApiEndpoints()
