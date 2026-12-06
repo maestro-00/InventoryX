@@ -24,9 +24,6 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 10
-    env:
-      UX_OPERATION_IDENTITY_TEST_CONNECTION: Host=127.0.0.1;Port=${{ job.services.postgres.ports[5432] }};Database=inventoryx_ux_ci;Username=ux_ci;Password=ux_ci_disposable
-    
     strategy:
       matrix:
         dotnet-version: ['10.0.x']
@@ -46,6 +43,8 @@ jobs:
       run: dotnet build InventoryX.sln --no-restore --configuration Release
     
     - name: Run tests
+      env:
+        UX_OPERATION_IDENTITY_TEST_CONNECTION: Host=127.0.0.1;Port=${{ job.services.postgres.ports['5432'] }};Database=inventoryx_ux_ci;Username=ux_ci;Password=ux_ci_disposable
       run: dotnet test InventoryX.sln --configuration Release --verbosity normal --collect:"XPlat Code Coverage" --logger trx --results-directory TestResults -m:1
 
     - name: Retain test evidence
