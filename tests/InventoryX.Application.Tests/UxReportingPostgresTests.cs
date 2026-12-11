@@ -10,6 +10,7 @@ using InventoryX.Domain.Models.Selling;
 using InventoryX.Domain.Models.Tenancy;
 using InventoryX.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using Xunit.Sdk;
 
 namespace InventoryX.Application.Tests;
@@ -28,6 +29,7 @@ public sealed class UxReportingPostgresTests
     [ReportingPostgresFact]
     public async Task Reports_enforce_persisted_tenant_and_location_scope_and_profit_permission()
     {
+        await using var postgres = await PostgresTestSchema.CreateAsync();
         var tenantA = Guid.NewGuid();
         var tenantB = Guid.NewGuid();
         var locationA1 = Guid.NewGuid();
@@ -38,7 +40,7 @@ public sealed class UxReportingPostgresTests
         var roleName = $"ProfitViewer-{Guid.NewGuid():N}";
 
         var tenantAContextScope = new TestTenantContext { TenantId = tenantA, LocationScope = "*" };
-        await using (var tenantAContext = CreateContext(tenantAContextScope))
+        await using (var tenantAContext = CreateContext(postgres.ConnectionString, tenantAContextScope))
         {
             await tenantAContext.Database.MigrateAsync();
             tenantAContext.Tenants.Add(new Tenant { Id = tenantA, Name = $"Report tenant {tenantA:N}" });
@@ -72,7 +74,7 @@ public sealed class UxReportingPostgresTests
         }
 
         var tenantBContextScope = new TestTenantContext { TenantId = tenantB, LocationScope = "*" };
-        await using (var tenantBContext = CreateContext(tenantBContextScope))
+        await using (var tenantBContext = CreateContext(postgres.ConnectionString, tenantBContextScope))
         {
             tenantBContext.Tenants.Add(new Tenant { Id = tenantB, Name = $"Report tenant {tenantB:N}" });
             tenantBContext.Locations.Add(new Location { Id = locationB, TenantId = tenantB, Name = "Other tenant shop" });
@@ -83,7 +85,7 @@ public sealed class UxReportingPostgresTests
         try
         {
             var locationScopedTenant = new TestTenantContext { TenantId = tenantA, LocationScope = locationA1.ToString("D"), Role = roleName };
-            await using (var scopedContext = CreateContext(locationScopedTenant))
+            await using (var scopedContext = CreateContext(postgres.ConnectionString, locationScopedTenant))
             {
                 var period = new ReportFilter(now.AddHours(-1), now.AddHours(1));
                 var sales = await new GetSalesReportQueryHandler(scopedContext, locationScopedTenant).Handle(
@@ -104,14 +106,14 @@ public sealed class UxReportingPostgresTests
             }
 
             var tenantBReadScope = new TestTenantContext { TenantId = tenantB, LocationScope = "*" };
-            await using var tenantBReadContext = CreateContext(tenantBReadScope);
+            await using var tenantBReadContext = CreateContext(postgres.ConnectionString, tenantBReadScope);
             var tenantBReport = await new GetSalesReportQueryHandler(tenantBReadContext, tenantBReadScope).Handle(
                 new GetSalesReportQuery(new ReportFilter(now.AddHours(-1), now.AddHours(1))), CancellationToken.None);
             tenantBReport.Rows.Should().ContainSingle().Which.Total.Should().Be(301m);
         }
         finally
         {
-            await using var cleanup = CreateContext(new TestTenantContext { TenantId = null, LocationScope = "*" });
+            await using var cleanup = CreateContext(postgres.ConnectionString, new TestTenantContext { TenantId = null, LocationScope = "*" });
             cleanup.Sales.RemoveRange(await cleanup.Sales.IgnoreQueryFilters().Where(entity => entity.TenantId == tenantA || entity.TenantId == tenantB).ToListAsync());
             cleanup.Products.RemoveRange(await cleanup.Products.IgnoreQueryFilters().Where(entity => entity.TenantId == tenantA || entity.TenantId == tenantB).ToListAsync());
             cleanup.Locations.RemoveRange(await cleanup.Locations.IgnoreQueryFilters().Where(entity => entity.TenantId == tenantA || entity.TenantId == tenantB).ToListAsync());
@@ -135,13 +137,55 @@ public sealed class UxReportingPostgresTests
         Status = SaleStatus.Completed,
     };
 
-    private static AppDbContext CreateContext(TestTenantContext tenant)
+    private static AppDbContext CreateContext(string connectionString, TestTenantContext tenant)
     {
         var options = new DbContextOptionsBuilder<AppDbContext>()
-            .UseNpgsql(Environment.GetEnvironmentVariable("UX_OPERATION_IDENTITY_TEST_CONNECTION"))
+            .UseNpgsql(connectionString)
             .AddInterceptors(new TenantSaveChangesInterceptor(tenant))
             .Options;
         return new AppDbContext(options, tenant);
+    }
+
+    private sealed class PostgresTestSchema : IAsyncDisposable
+    {
+        private readonly string _rootConnectionString;
+        private readonly string _schema;
+
+        private PostgresTestSchema(string rootConnectionString, string schema, string connectionString)
+        {
+            _rootConnectionString = rootConnectionString;
+            _schema = schema;
+            ConnectionString = connectionString;
+        }
+
+        public string ConnectionString { get; }
+
+        public static async Task<PostgresTestSchema> CreateAsync()
+        {
+            var rootConnectionString = Environment.GetEnvironmentVariable("UX_OPERATION_IDENTITY_TEST_CONNECTION")
+                ?? throw new InvalidOperationException("A disposable PostgreSQL test connection is required.");
+            var schema = $"uxreport_{Guid.NewGuid():N}";
+            await using var connection = new NpgsqlConnection(rootConnectionString);
+            await connection.OpenAsync();
+            await using var createSchema = connection.CreateCommand();
+            createSchema.CommandText = $"CREATE SCHEMA \"{schema}\"";
+            await createSchema.ExecuteNonQueryAsync();
+
+            var connectionString = new NpgsqlConnectionStringBuilder(rootConnectionString)
+            {
+                SearchPath = schema,
+            }.ConnectionString;
+            return new PostgresTestSchema(rootConnectionString, schema, connectionString);
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await using var connection = new NpgsqlConnection(_rootConnectionString);
+            await connection.OpenAsync();
+            await using var dropSchema = connection.CreateCommand();
+            dropSchema.CommandText = $"DROP SCHEMA IF EXISTS \"{_schema}\" CASCADE";
+            await dropSchema.ExecuteNonQueryAsync();
+        }
     }
 
     private sealed class TestTenantContext : ITenantContext
