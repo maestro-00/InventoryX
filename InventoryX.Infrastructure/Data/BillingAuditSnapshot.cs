@@ -1,6 +1,6 @@
-using System.Text.Json;
-using System.Text;
 using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using InventoryX.Domain.Models.Tenancy;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
@@ -26,7 +26,8 @@ internal static class BillingAuditSnapshot
         if (entry.Entity is Tenant && entry.State == EntityState.Modified &&
             new[] { "BillingEmail", "BillingTaxNumber", "Currency" }.Any(name => entry.Property(name).IsModified))
         {
-            object Contact(bool original) => new {
+            object Contact(bool original) => new
+            {
                 HasBillingContact = !string.IsNullOrWhiteSpace((string?)(original ? entry.Property("BillingEmail").OriginalValue : entry.Property("BillingEmail").CurrentValue)),
                 HasTaxDetails = !string.IsNullOrWhiteSpace((string?)(original ? entry.Property("BillingTaxNumber").OriginalValue : entry.Property("BillingTaxNumber").CurrentValue)),
                 BillingContactDigest = Digest((string?)(original ? entry.Property("BillingEmail").OriginalValue : entry.Property("BillingEmail").CurrentValue)),

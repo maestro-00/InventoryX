@@ -115,8 +115,11 @@ public sealed class PaystackWebhookProcessor(
             PayloadHash = payloadHash,
             // Reconciliation uses provider verification and the safe columns below.
             // Keep a digest of the signed bytes, never their reusable authorization or customer fields.
-            Payload = JsonSerializer.Serialize(new { @event = eventType,
-                data = new { id = GetOptionalIdentifier(data, "id"), reference } }),
+            Payload = JsonSerializer.Serialize(new
+            {
+                @event = eventType,
+                data = new { id = GetOptionalIdentifier(data, "id"), reference }
+            }),
             Reference = reference,
             EventType = eventType,
             ReceivedAt = DateTime.UtcNow,

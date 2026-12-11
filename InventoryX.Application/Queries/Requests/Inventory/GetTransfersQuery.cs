@@ -9,6 +9,7 @@ public sealed record StockTransferDto(
     Guid FromLocationId,
     Guid ToLocationId,
     string Status,
+    string ProtocolVersion,
     string? DiscrepancyReason,
     DateTime CreatedAt);
 

@@ -37,7 +37,10 @@ public class RecordStockAdjustmentCommandHandler(
             Status = needsApproval ? StockAdjustmentStatus.AwaitingApproval : StockAdjustmentStatus.Applied,
             Lines = request.Lines.Select(line => new StockAdjustmentLine
             {
-                ProductId = line.ProductId, VariantId = line.VariantId, QtyDelta = line.QtyDelta, UnitCost = line.UnitCost,
+                ProductId = line.ProductId,
+                VariantId = line.VariantId,
+                QtyDelta = line.QtyDelta,
+                UnitCost = line.UnitCost,
             }).ToList(),
         };
         context.StockAdjustments.Add(adjustment);

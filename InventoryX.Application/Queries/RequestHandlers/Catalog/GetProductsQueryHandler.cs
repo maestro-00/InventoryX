@@ -14,6 +14,9 @@ namespace InventoryX.Application.Queries.RequestHandlers.Catalog
     {
         public async Task<PagedResult<ProductDto>> Handle(GetProductsQuery request, CancellationToken cancellationToken)
         {
+            if (!Enum.IsDefined(request.Sort))
+                throw new FluentValidation.ValidationException("Unknown product sort field.");
+
             var query = context.Products
                 .Include(p => p.TaxTreatment).Include(p => p.Variants)
                 .Where(p => !p.IsDeleted);
@@ -43,8 +46,14 @@ namespace InventoryX.Application.Queries.RequestHandlers.Catalog
             }
 
             var total = await query.LongCountAsync(cancellationToken);
-            var items = await query
-                .OrderBy(p => p.Name)
+            var ordered = request.Sort switch
+            {
+                ProductSort.Sku => query.OrderBy(p => p.Sku).ThenBy(p => p.Id),
+                ProductSort.Price => query.OrderBy(p => p.SellingPrice).ThenBy(p => p.Id),
+                ProductSort.UpdatedAt => query.OrderByDescending(p => p.UpdatedAt).ThenBy(p => p.Id),
+                _ => query.OrderBy(p => p.Name).ThenBy(p => p.Id),
+            };
+            var items = await ordered
                 .Skip(request.Skip).Take(request.PageSize)
                 .ToListAsync(cancellationToken);
 
@@ -64,10 +73,9 @@ namespace InventoryX.Application.Queries.RequestHandlers.Catalog
                     .ToListAsync(cancellationToken);
 
                 var threshold = Math.Max(1, search.Length / 4);
-                items = candidates
-                    .Where(p => IsTypoMatch(search, p, threshold))
-                    .OrderBy(p => BestDistance(search, p))
-                    .ThenBy(p => p.Name)
+                var matchingCandidates = candidates
+                    .Where(p => IsTypoMatch(search, p, threshold));
+                items = SortCandidates(matchingCandidates, request.Sort)
                     .Skip(request.Skip).Take(request.PageSize)
                     .ToList();
                 total = candidates.LongCount(p => IsTypoMatch(search, p, threshold));
@@ -80,6 +88,16 @@ namespace InventoryX.Application.Queries.RequestHandlers.Catalog
 
         private static bool IsTypoMatch(string search, Product product, int threshold) =>
             BestDistance(search, product) <= threshold;
+
+        private static IOrderedEnumerable<Product> SortCandidates(
+            IEnumerable<Product> products,
+            ProductSort sort) => sort switch
+            {
+                ProductSort.Sku => products.OrderBy(p => p.Sku).ThenBy(p => p.Id),
+                ProductSort.Price => products.OrderBy(p => p.SellingPrice).ThenBy(p => p.Id),
+                ProductSort.UpdatedAt => products.OrderByDescending(p => p.UpdatedAt).ThenBy(p => p.Id),
+                _ => products.OrderBy(p => p.Name).ThenBy(p => p.Id),
+            };
 
         private static int BestDistance(string search, Product product) =>
             new[] { product.Name, product.Sku, product.Barcode }
@@ -156,7 +174,11 @@ namespace InventoryX.Application.Queries.RequestHandlers.Catalog
                 .Where(t => t.IsActive)
                 .Select(t => new TaxTreatmentDto
                 {
-                    Id = t.Id, Code = t.Code, Name = t.Name, CountryCode = t.CountryCode, ComponentsJson = t.ComponentsJson,
+                    Id = t.Id,
+                    Code = t.Code,
+                    Name = t.Name,
+                    CountryCode = t.CountryCode,
+                    ComponentsJson = t.ComponentsJson,
                 })
                 .ToListAsync(cancellationToken);
     }

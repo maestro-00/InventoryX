@@ -30,10 +30,17 @@ public sealed class CorrectMovementCommandHandler(IAppDbContext context, IStockL
             .SingleAsync(m => m.CorrelationId == original.Id && m.Id != original.Id, cancellationToken);
         return new StockMovementDto
         {
-            Id = correction.Id, Type = correction.Type.ToString(), ProductId = correction.ProductId,
-            VariantId = correction.VariantId, BatchId = correction.BatchId, LocationId = correction.LocationId,
-            QtyDelta = correction.QtyDelta, ReasonCode = correction.ReasonCode, Note = correction.Note,
-            UserId = correction.UserId, OccurredAt = correction.OccurredAt,
+            Id = correction.Id,
+            Type = correction.Type.ToString(),
+            ProductId = correction.ProductId,
+            VariantId = correction.VariantId,
+            BatchId = correction.BatchId,
+            LocationId = correction.LocationId,
+            QtyDelta = correction.QtyDelta,
+            ReasonCode = correction.ReasonCode,
+            Note = correction.Note,
+            UserId = correction.UserId,
+            OccurredAt = correction.OccurredAt,
         };
     }
 }

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using InventoryX.Application.Commands.Requests.Auth;
 using InventoryX.Application.DTOs.Common;
 using InventoryX.Application.DTOs.Users;
@@ -20,7 +21,8 @@ public sealed class UsersController(
     ISender sender,
     UserManager<User> userManager,
     IAppDbContext context,
-    IPosAccess posAccess) : ApiControllerBase
+    IPosAccess posAccess,
+    ITenantContext tenantContext) : ApiControllerBase
 {
     public sealed record SetPinRequest(string Pin);
     public sealed record InviteUserRequest(string Email, Guid? RoleId, string? LocationScope);
@@ -42,6 +44,19 @@ public sealed class UsersController(
     {
         await posAccess.RequireAsync(Permission.ManageUsers, cancellationToken);
         var tenantId = TenantId ?? throw new UnauthorizedAccessException();
+        if (request.RoleId is { } roleId && !await context.AppRoles.AsNoTracking()
+                .AnyAsync(role => role.Id == roleId && role.IsSystem, cancellationToken))
+            return NotFound();
+        if (!CanAssignScope(request.LocationScope, tenantContext.LocationScope))
+            return Forbid();
+        if (request.LocationScope is { Length: > 0 } scope && scope.Trim() != "*")
+        {
+            var ids = scope.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(value => Guid.TryParse(value, out var id) ? id : Guid.Empty).Distinct().ToArray();
+            if (ids.Contains(Guid.Empty) || await context.Locations.AsNoTracking()
+                    .CountAsync(location => location.TenantId == tenantId && location.IsActive && !location.IsDeleted && ids.Contains(location.Id), cancellationToken) != ids.Length)
+                return BadRequest(new { message = "One or more selected locations are no longer available." });
+        }
         var user = new User
         {
             UserName = request.Email,
@@ -114,8 +129,58 @@ public sealed class UsersController(
         pageSize = Math.Clamp(pageSize, 1, 200);
         var query = context.AuditLogEntries.AsNoTracking().OrderByDescending(item => item.OccurredAt);
         var totalCount = await query.LongCountAsync(cancellationToken);
-        var items = await query.Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(cancellationToken);
-        return Ok(PagedResult<object>.Create(items.Cast<object>().ToList(), page, pageSize, totalCount));
+        var rows = await query.Skip((page - 1) * pageSize)
+            .Select(item => new { item.Actor, item.OccurredAt, item.Action, item.EntityType, item.EntityId, item.BeforeJson, item.AfterJson })
+            .ToListAsync(cancellationToken);
+        var userTargetIds = rows.Where(item => string.Equals(item.EntityType, "User", StringComparison.OrdinalIgnoreCase))
+            .Select(item => item.EntityId).Distinct().ToArray();
+        var permittedUserTargetIds = await context.Users.AsNoTracking()
+            .Where(user => user.TenantId == tenantContext.TenantId && userTargetIds.Contains(user.Id))
+            .Select(user => user.Id).ToListAsync(cancellationToken);
+        var permittedTargets = permittedUserTargetIds.ToHashSet(StringComparer.Ordinal);
+        var items = rows.Select(item =>
+        {
+            var available = string.Equals(item.EntityType, "User", StringComparison.OrdinalIgnoreCase)
+                && permittedTargets.Contains(item.EntityId);
+            return new AuditLogItemDto(item.Actor, item.OccurredAt, item.Action, item.EntityType,
+                available ? item.EntityId : null, available, available ? "/staff" : null,
+                SafeAuditChanges(item.Action, item.EntityType, item.BeforeJson, item.AfterJson));
+        }).ToList();
+        return Ok(PagedResult<AuditLogItemDto>.Create(items, page, pageSize, totalCount));
+    }
+
+    private static IReadOnlyList<string> SafeAuditChanges(string action, string entityType, string? beforeJson, string? afterJson)
+    {
+        if (!string.Equals(action, "staff.access.update", StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(entityType, "User", StringComparison.OrdinalIgnoreCase)) return Array.Empty<string>();
+        var allowed = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["roleId"] = "Role",
+            ["roleName"] = "Role",
+            ["status"] = "Status",
+            ["locationScope"] = "Location access",
+            ["isOwner"] = "Owner status",
+        };
+        var before = SafeFields(beforeJson, allowed);
+        var after = SafeFields(afterJson, allowed);
+        return allowed.Where(field => before.TryGetValue(field.Key, out var oldValue)
+                && after.TryGetValue(field.Key, out var newValue)
+                ? !string.Equals(oldValue, newValue, StringComparison.Ordinal)
+                : before.ContainsKey(field.Key) || after.ContainsKey(field.Key))
+            .Select(field => field.Value).Distinct().ToArray();
+    }
+
+    private static Dictionary<string, string> SafeFields(string? json, IReadOnlyDictionary<string, string> allowed)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return new(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            if (document.RootElement.ValueKind != JsonValueKind.Object) return new(StringComparer.OrdinalIgnoreCase);
+            return document.RootElement.EnumerateObject().Where(property => allowed.ContainsKey(property.Name))
+                .ToDictionary(property => property.Name, property => property.Value.GetRawText(), StringComparer.OrdinalIgnoreCase);
+        }
+        catch (JsonException) { return new(StringComparer.OrdinalIgnoreCase); }
     }
 
     [HttpPut("{userId}/pin")]
@@ -123,5 +188,16 @@ public sealed class UsersController(
     {
         await sender.Send(new SetRegisterPinCommand { UserId = userId, Pin = request.Pin }, cancellationToken);
         return NoContent();
+    }
+
+    private static bool CanAssignScope(string? requestedScope, string? callerScope)
+    {
+        if (string.IsNullOrWhiteSpace(requestedScope) || requestedScope.Trim() == "*")
+            return callerScope == "*";
+        if (callerScope == "*") return true;
+        var allowed = (callerScope ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var requested = requestedScope.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return requested.Length > 0 && requested.All(allowed.Contains);
     }
 }

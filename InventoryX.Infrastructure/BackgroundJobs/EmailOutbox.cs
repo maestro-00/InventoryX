@@ -51,12 +51,12 @@ public static class EmailOutbox
         string idempotencyKey,
         EmailOutboxPayload payload,
         DateTime occurredAt) => new()
-    {
-        TenantId = tenantId,
-        Type = type,
-        IdempotencyKey = idempotencyKey,
-        Payload = JsonSerializer.Serialize(payload, SerializerOptions),
-        OccurredAt = occurredAt,
-        AvailableAt = occurredAt,
-    };
+        {
+            TenantId = tenantId,
+            Type = type,
+            IdempotencyKey = idempotencyKey,
+            Payload = JsonSerializer.Serialize(payload, SerializerOptions),
+            OccurredAt = occurredAt,
+            AvailableAt = occurredAt,
+        };
 }

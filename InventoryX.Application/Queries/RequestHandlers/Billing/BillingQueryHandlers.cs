@@ -20,12 +20,64 @@ public sealed class GetBillingPlansQueryHandler(IAppDbContext context)
         plan.MaxLocations, plan.MaxUsers, plan.MaxProducts, plan.MaxRegisters, plan.MonthlySaleCap,
         new Dictionary<string, bool>
         {
-            ["purchaseOrders"] = plan.PurchaseOrders, ["batchExpiry"] = plan.BatchExpiry,
-            ["serials"] = plan.Serials, ["multiCurrency"] = plan.MultiCurrency,
-            ["customRoles"] = plan.CustomRoles, ["advancedReports"] = plan.AdvancedReports,
+            ["purchaseOrders"] = plan.PurchaseOrders,
+            ["batchExpiry"] = plan.BatchExpiry,
+            ["serials"] = plan.Serials,
+            ["multiCurrency"] = plan.MultiCurrency,
+            ["customRoles"] = plan.CustomRoles,
+            ["advancedReports"] = plan.AdvancedReports,
             ["integrations"] = plan.Integrations,
         }, "GHS", Math.Max(0m, plan.MonthlyPrice * 12m - plan.AnnualPrice),
         plan.Tier == PlanTier.Enterprise);
+}
+
+public sealed class GetBillingPaymentIntentsQueryHandler(IAppDbContext context)
+    : IRequestHandler<GetBillingPaymentIntentsQuery, List<BillingPaymentIntentDto>>
+{
+    public async Task<List<BillingPaymentIntentDto>> Handle(
+        GetBillingPaymentIntentsQuery request, CancellationToken cancellationToken)
+    {
+        var cutoff = DateTime.UtcNow.AddDays(-30);
+        var pending = await context.PaymentIntents.AsNoTracking()
+            .Where(intent => intent.Status == PaymentIntentStatus.Pending)
+            .ToListAsync(cancellationToken);
+        var recentTerminal = await context.PaymentIntents.AsNoTracking()
+            .Where(intent => intent.CreatedAt >= cutoff && intent.Status != PaymentIntentStatus.Pending)
+            .OrderByDescending(intent => intent.CreatedAt)
+            .Take(100)
+            .ToListAsync(cancellationToken);
+        var intents = pending.Concat(recentTerminal)
+            .OrderByDescending(intent => intent.CreatedAt)
+            .ToList();
+        var ids = intents.Select(intent => intent.Id).ToArray();
+        var attempts = await context.PaymentAttempts.AsNoTracking()
+            .Where(attempt => ids.Contains(attempt.PaymentIntentId))
+            .OrderByDescending(attempt => attempt.InitiatedAt)
+            .ToListAsync(cancellationToken);
+        var latestByIntent = attempts.GroupBy(attempt => attempt.PaymentIntentId)
+            .ToDictionary(group => group.Key, group => group.First());
+        return intents.Select(intent => new BillingPaymentIntentDto(
+            intent.Id,
+            intent.Purpose.ToString(),
+            intent.Status switch
+            {
+                PaymentIntentStatus.Pending when latestByIntent.GetValueOrDefault(intent.Id)?.Status ==
+                    PaymentAttemptStatus.AwaitingApproval => "awaiting_approval",
+                PaymentIntentStatus.Pending when latestByIntent.GetValueOrDefault(intent.Id)?.Status ==
+                    PaymentAttemptStatus.Unknown => "unknown",
+                PaymentIntentStatus.Pending => "pending",
+                PaymentIntentStatus.Succeeded => "succeeded",
+                PaymentIntentStatus.Failed => "failed",
+                PaymentIntentStatus.Cancelled => "cancelled",
+                PaymentIntentStatus.Superseded => "superseded",
+                _ => "pending",
+            },
+            intent.TotalAmount,
+            intent.Currency,
+            intent.CreatedAt,
+            intent.SettledAt))
+            .ToList();
+    }
 }
 
 public sealed class GetCurrentBillingSubscriptionQueryHandler(IAppDbContext context)
@@ -86,10 +138,7 @@ public sealed class GetCurrentBillingSubscriptionQueryHandler(IAppDbContext cont
             SubscriptionAccessPolicy.WriteBlockReason(subscription, now),
             scheduled?.Id, scheduled?.Kind.ToString(), scheduled?.EffectiveAt,
             effectiveStatus is SubscriptionStatus.PastDue or SubscriptionStatus.ReadOnly
-                ? (await context.BillingPeriods.AsNoTracking().Where(p => p.SubscriptionId == subscription.Id &&
-                    p.Status != BillingPeriodStatus.Paid && p.Status != BillingPeriodStatus.Waived)
-                    .OrderByDescending(p => p.StartAt).Select(p => (decimal?)p.TotalAmount).FirstOrDefaultAsync(cancellationToken)
-                    ?? (subscription.BillingCycle == BillingCycle.Annual ? plan.AnnualPrice : plan.MonthlyPrice)) : null,
+                ? Math.Max(0m, (await BillingRecoveryTerms.ReadAsync(context, subscription, plan, now, cancellationToken)).TotalAmount) : null,
             subscription.LastChargeAttemptAt, subscription.FailedChargeAttempts,
             effectiveStatus == SubscriptionStatus.PastDue ? "retrying" : effectiveStatus == SubscriptionStatus.ReadOnly ? "locked" : null);
     }

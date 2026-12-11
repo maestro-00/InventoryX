@@ -1,10 +1,11 @@
+using InventoryX.Domain.Models;
 using InventoryX.Domain.Models.Auditing;
 using InventoryX.Domain.Models.Catalog;
+using InventoryX.Domain.Models.Common;
 using InventoryX.Domain.Models.Inventory;
+using InventoryX.Domain.Models.Purchasing;
 using InventoryX.Domain.Models.Selling;
 using InventoryX.Domain.Models.Tenancy;
-using InventoryX.Domain.Models;
-using InventoryX.Domain.Models.Purchasing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 
@@ -25,6 +26,9 @@ namespace InventoryX.Application.Repository
         DbSet<BillingQuote> BillingQuotes { get; }
         DbSet<PaymentIntent> PaymentIntents { get; }
         DbSet<BillingIdempotencyRecord> BillingIdempotencyRecords { get; }
+        DbSet<OperationIdentity> OperationIdentities { get; }
+        DbSet<ApprovalChallenge> ApprovalChallenges { get; }
+        DbSet<ApprovalGrant> ApprovalGrants { get; }
         DbSet<PaymentAttempt> PaymentAttempts { get; }
         DbSet<PaymentMethod> PaymentMethods { get; }
         DbSet<ScheduledSubscriptionChange> ScheduledSubscriptionChanges { get; }
@@ -51,6 +55,8 @@ namespace InventoryX.Application.Repository
         DbSet<StockMovement> StockMovements { get; }
         DbSet<StockTransfer> StockTransfers { get; }
         DbSet<StockTransferLine> StockTransferLines { get; }
+        DbSet<StockTransferReceipt> StockTransferReceipts { get; }
+        DbSet<StockTransferReceiptLine> StockTransferReceiptLines { get; }
         DbSet<StockAdjustment> StockAdjustments { get; }
         DbSet<StockAdjustmentLine> StockAdjustmentLines { get; }
         DbSet<AdjustmentReason> AdjustmentReasons { get; }
@@ -77,6 +83,8 @@ namespace InventoryX.Application.Repository
         DbSet<GoodsReceiptLine> GoodsReceiptLines { get; }
         DbSet<SupplierInvoice> SupplierInvoices { get; }
         DbSet<SupplierInvoiceLine> SupplierInvoiceLines { get; }
+        DbSet<LandedCostAllocation> LandedCostAllocations { get; }
+        DbSet<LandedCostAllocationLine> LandedCostAllocationLines { get; }
         DbSet<InventoryX.Domain.Models.Sync.RejectedOfflineSale> RejectedOfflineSales { get; }
 
         /// <summary>Discard tracked state after a rolled-back unit of work before replaying authoritative records.</summary>

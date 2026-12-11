@@ -1,6 +1,9 @@
 using InventoryX.Application.Services.IServices;
 using InventoryX.Domain.Models.Auditing;
 using InventoryX.Domain.Models.Common;
+using InventoryX.Domain.Models.Inventory;
+using InventoryX.Domain.Models.Purchasing;
+using InventoryX.Domain.Models.Selling;
 using InventoryX.Domain.Models.Tenancy;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -48,7 +51,8 @@ namespace InventoryX.Infrastructure.Data
                     throw new InvalidOperationException("AuditLogEntry is append-only; entries cannot be modified or deleted.");
 
                 if (entry.Entity is Subscription or BillingPeriod or PaymentIntent or PaymentAttempt
-                    or PaymentMethod or ScheduledSubscriptionChange
+                    or PaymentMethod or ScheduledSubscriptionChange or Sale or StockLevel
+                    or PurchaseOrder or GoodsReceipt
                     && entry.State is EntityState.Added or EntityState.Modified)
                 {
                     entry.Property(nameof(GlobalModel.RowVersion)).CurrentValue = Guid.NewGuid().ToByteArray();
@@ -98,9 +102,13 @@ namespace InventoryX.Infrastructure.Data
                         TenantId = billingEntity is BaseModel owned ? owned.TenantId : billingEntity.Id,
                         Actor = currentUser ?? "system",
                         Action = $"billing.{entry.Metadata.ClrType.Name}.{entry.State.ToString().ToLowerInvariant()}",
-                        EntityType = entry.Metadata.ClrType.Name, EntityId = billingEntity.Id.ToString(),
-                        BeforeJson = snapshot.Before, AfterJson = snapshot.After, OccurredAt = now,
-                        CreatedAt = now, CreatedBy = currentUser,
+                        EntityType = entry.Metadata.ClrType.Name,
+                        EntityId = billingEntity.Id.ToString(),
+                        BeforeJson = snapshot.Before,
+                        AfterJson = snapshot.After,
+                        OccurredAt = now,
+                        CreatedAt = now,
+                        CreatedBy = currentUser,
                     });
             }
             context.Set<AuditLogEntry>().AddRange(billingAudits);

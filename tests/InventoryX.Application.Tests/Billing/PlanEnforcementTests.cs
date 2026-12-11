@@ -24,12 +24,16 @@ public sealed class PlanEnforcementTests : IDisposable
         context.PlanDefinitions.Add(plan);
         context.Subscriptions.Add(new Subscription
         {
-            PlanDefinitionId = plan.Id, Status = SubscriptionStatus.Active,
-            CurrentPeriodStart = DateTime.UtcNow.AddDays(-1), CurrentPeriodEnd = DateTime.UtcNow.AddMonths(1),
+            PlanDefinitionId = plan.Id,
+            Status = SubscriptionStatus.Active,
+            CurrentPeriodStart = DateTime.UtcNow.AddDays(-1),
+            CurrentPeriodEnd = DateTime.UtcNow.AddMonths(1),
         });
         context.UsageCounters.Add(new UsageCounter
         {
-            Metric = UsageMetric.SalesThisMonth, PeriodKey = DateTime.UtcNow.ToString("yyyy-MM"), Count = 300,
+            Metric = UsageMetric.SalesThisMonth,
+            PeriodKey = DateTime.UtcNow.ToString("yyyy-MM"),
+            Count = 300,
         });
         await context.SaveChangesAsync();
 
@@ -47,8 +51,10 @@ public sealed class PlanEnforcementTests : IDisposable
         context.PlanDefinitions.Add(plan);
         context.Subscriptions.Add(new Subscription
         {
-            PlanDefinitionId = plan.Id, Status = SubscriptionStatus.Active,
-            CurrentPeriodStart = DateTime.UtcNow, CurrentPeriodEnd = DateTime.UtcNow.AddMonths(1),
+            PlanDefinitionId = plan.Id,
+            Status = SubscriptionStatus.Active,
+            CurrentPeriodStart = DateTime.UtcNow,
+            CurrentPeriodEnd = DateTime.UtcNow.AddMonths(1),
         });
         context.Locations.Add(new Location { Name = "Main Shop" });
         await context.SaveChangesAsync();
@@ -67,8 +73,10 @@ public sealed class PlanEnforcementTests : IDisposable
         context.PlanDefinitions.Add(plan);
         context.Subscriptions.Add(new Subscription
         {
-            PlanDefinitionId = plan.Id, Status = SubscriptionStatus.Active,
-            CurrentPeriodStart = DateTime.UtcNow, CurrentPeriodEnd = DateTime.UtcNow.AddMonths(1),
+            PlanDefinitionId = plan.Id,
+            Status = SubscriptionStatus.Active,
+            CurrentPeriodStart = DateTime.UtcNow,
+            CurrentPeriodEnd = DateTime.UtcNow.AddMonths(1),
         });
         await context.SaveChangesAsync();
 
@@ -121,8 +129,13 @@ public sealed class PlanEnforcementTests : IDisposable
         await using var context = _db.CreateContext();
         var plan = new PlanDefinition { Name = "Standard", Tier = PlanTier.Standard };
         var deadline = DateTime.UtcNow.AddSeconds(-1);
-        context.AddRange(plan, new Subscription { PlanDefinitionId = plan.Id, Status = SubscriptionStatus.Active,
-            CurrentPeriodEnd = deadline, CancelledAt = deadline });
+        context.AddRange(plan, new Subscription
+        {
+            PlanDefinitionId = plan.Id,
+            Status = SubscriptionStatus.Active,
+            CurrentPeriodEnd = deadline,
+            CancelledAt = deadline
+        });
         await context.SaveChangesAsync();
         await FluentActions.Invoking(() => new PlanEnforcer(context, _db.TenantContext).EnsureWritableAsync())
             .Should().ThrowAsync<PlanLimitException>();

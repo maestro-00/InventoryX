@@ -15,7 +15,12 @@ public sealed class GoodsReceiptTests : IDisposable
 {
     private readonly Guid _tenantId = Guid.NewGuid();
     private readonly TestDb _db;
-    public GoodsReceiptTests() => _db = new TestDb(_tenantId, "receiver-1");
+    public GoodsReceiptTests()
+    {
+        _db = new TestDb(_tenantId, "receiver-1");
+        _db.TenantContext.Role = "Manager";
+        _db.TenantContext.LocationScope = "*";
+    }
 
     [Fact]
     public async Task Short_damaged_batch_receipt_posts_only_accepted_stock_and_keeps_order_partial()
@@ -23,10 +28,11 @@ public sealed class GoodsReceiptTests : IDisposable
         await using var context = _db.CreateContext();
         var (order, line, product, location) = await SeedAsync(context, requireExpiry: true);
 
-        var result = await new RecordGoodsReceiptCommandHandler(context, new StockLedger(context), _db.TenantContext)
+        var result = await new RecordGoodsReceiptCommandHandler(context, new StockLedger(context), _db.TenantContext, PurchasingAccess(context))
             .Handle(new RecordGoodsReceiptCommand
             {
-                PurchaseOrderId = order.Id, LocationId = location.Id,
+                PurchaseOrderId = order.Id,
+                LocationId = location.Id,
                 Lines = [new GoodsReceiptLineInput(line.Id, 80m, 5m, 12m, "LOT-001", DateTime.UtcNow.Date.AddMonths(6))],
             }, CancellationToken.None);
 
@@ -44,21 +50,23 @@ public sealed class GoodsReceiptTests : IDisposable
     {
         await using var context = _db.CreateContext();
         var (order, line, _, location) = await SeedAsync(context, requireExpiry: false);
-        var handler = new RecordGoodsReceiptCommandHandler(context, new StockLedger(context), _db.TenantContext);
+        var handler = new RecordGoodsReceiptCommandHandler(context, new StockLedger(context), _db.TenantContext, PurchasingAccess(context));
         await handler.Handle(new RecordGoodsReceiptCommand
         {
-            PurchaseOrderId = order.Id, LocationId = location.Id,
+            PurchaseOrderId = order.Id,
+            LocationId = location.Id,
             Lines = [new GoodsReceiptLineInput(line.Id, 80m, 5m, 12m, "LOT-001", null)],
         }, CancellationToken.None);
 
         var result = await handler.Handle(new RecordGoodsReceiptCommand
         {
-            PurchaseOrderId = order.Id, LocationId = location.Id,
-            Lines = [new GoodsReceiptLineInput(line.Id, 25m, 0m, 12m, "LOT-002", null)],
+            PurchaseOrderId = order.Id,
+            LocationId = location.Id,
+            Lines = [new GoodsReceiptLineInput(line.Id, 20m, 0m, 12m, "LOT-002", null)],
         }, CancellationToken.None);
 
         result.PurchaseOrderStatus.Should().Be(PurchaseOrderStatus.FullyReceived);
-        (await context.StockLevels.SumAsync(level => level.QtyOnHand)).Should().Be(100m);
+        (await context.StockLevels.SumAsync(level => level.QtyOnHand)).Should().Be(95m);
     }
 
     [Fact]
@@ -66,11 +74,12 @@ public sealed class GoodsReceiptTests : IDisposable
     {
         await using var context = _db.CreateContext();
         var (order, line, _, location) = await SeedAsync(context, requireExpiry: true);
-        var handler = new RecordGoodsReceiptCommandHandler(context, new StockLedger(context), _db.TenantContext);
+        var handler = new RecordGoodsReceiptCommandHandler(context, new StockLedger(context), _db.TenantContext, PurchasingAccess(context));
 
         var act = () => handler.Handle(new RecordGoodsReceiptCommand
         {
-            PurchaseOrderId = order.Id, LocationId = location.Id,
+            PurchaseOrderId = order.Id,
+            LocationId = location.Id,
             Lines = [new GoodsReceiptLineInput(line.Id, 10m, 0m, 12m, "LOT-001", null)],
         }, CancellationToken.None);
 
@@ -82,14 +91,15 @@ public sealed class GoodsReceiptTests : IDisposable
     {
         await using var context = _db.CreateContext();
         var (order, line, _, location) = await SeedAsync(context, requireExpiry: false);
-        await new RecordGoodsReceiptCommandHandler(context, new StockLedger(context), _db.TenantContext)
+        await new RecordGoodsReceiptCommandHandler(context, new StockLedger(context), _db.TenantContext, PurchasingAccess(context))
             .Handle(new RecordGoodsReceiptCommand
             {
-                PurchaseOrderId = order.Id, LocationId = location.Id,
+                PurchaseOrderId = order.Id,
+                LocationId = location.Id,
                 Lines = [new GoodsReceiptLineInput(line.Id, 80m, 0m, 12m, "LOT-001", null)],
             }, CancellationToken.None);
 
-        var closed = await new ClosePurchaseOrderShortCommandHandler(context).Handle(
+        var closed = await new ClosePurchaseOrderShortCommandHandler(context, _db.TenantContext, PurchasingAccess(context)).Handle(
             new ClosePurchaseOrderShortCommand(order.Id, "Supplier cannot fulfil balance"), CancellationToken.None);
 
         closed.Status.Should().Be(PurchaseOrderStatus.Closed);
@@ -105,7 +115,9 @@ public sealed class GoodsReceiptTests : IDisposable
         var product = new Product { Name = "Milk", TrackingMode = TrackingMode.Batch, SellingPrice = 15m };
         var order = new PurchaseOrder
         {
-            Supplier = supplier, SupplierId = supplier.Id, DeliverToLocationId = location.Id,
+            Supplier = supplier,
+            SupplierId = supplier.Id,
+            DeliverToLocationId = location.Id,
             Lines = [new PurchaseOrderLine { ProductId = product.Id, Description = product.Name, OrderedQty = 100m, UnitCost = 12m }],
         };
         order.Submit(false, DateTime.UtcNow);
@@ -113,6 +125,9 @@ public sealed class GoodsReceiptTests : IDisposable
         await context.SaveChangesAsync();
         return (order, order.Lines.Single(), product, location);
     }
+
+    private InventoryX.Application.Services.IServices.IPosAccess PurchasingAccess(InventoryX.Infrastructure.Data.AppDbContext context) =>
+        TestPosAccess.For(context, _db.TenantContext, "Manager", Permission.ManagePurchasing | Permission.ViewProfit);
 
     public void Dispose() => _db.Dispose();
 }

@@ -12,7 +12,14 @@ public sealed record UserListItemDto(
     string? LocationScope,
     UserStatus Status,
     bool IsOwner,
-    string? ConcurrencyStamp);
+    string? ConcurrencyStamp)
+{
+    public string? RoleName { get; init; }
+    public IReadOnlyList<string> Capabilities { get; init; } = Array.Empty<string>();
+    public IReadOnlyList<string> AllowedActions { get; init; } = Array.Empty<string>();
+}
+
+public sealed record AuditLogItemDto(string Actor, DateTime OccurredAt, string Action, string TargetType, string? TargetId, bool TargetAvailable, string? TargetPath, IReadOnlyList<string> Changes);
 
 public sealed record RoleDto(
     Guid Id,

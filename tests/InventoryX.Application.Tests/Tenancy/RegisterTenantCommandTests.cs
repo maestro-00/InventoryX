@@ -1,13 +1,13 @@
 using FluentAssertions;
 using InventoryX.Application.Commands.RequestHandlers.Tenancy;
 using InventoryX.Application.Commands.Requests.Tenancy;
+using InventoryX.Application.Services.IServices;
 using InventoryX.Common.Tests;
+using InventoryX.Domain.Models;
 using InventoryX.Domain.Models.Tenancy;
 using InventoryX.Infrastructure.Data.Seed;
 using Microsoft.EntityFrameworkCore;
 using Moq;
-using InventoryX.Application.Services.IServices;
-using InventoryX.Domain.Models;
 
 namespace InventoryX.Application.Tests.Tenancy;
 

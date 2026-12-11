@@ -10,6 +10,8 @@ namespace InventoryX.Domain.Models.Auditing
     }
 
     public enum NotificationChannel { InApp, Email, Push, Sms }
+    public enum NotificationSeverity { Information, Warning, Critical }
+    public enum NotificationTargetKind { Product, Location, Batch, Sale, Shift, Billing }
 
     /// <summary>
     /// A raised alert instance. Repeats for the same unresolved issue merge by
@@ -30,5 +32,9 @@ namespace InventoryX.Domain.Models.Auditing
         public int OccurrenceCount { get; set; } = 1;
         public DateTime LastRaisedAt { get; set; }
         public DateTime? ResolvedAt { get; set; }
+        public NotificationSeverity Severity { get; set; } = NotificationSeverity.Information;
+        public NotificationTargetKind? TargetKind { get; set; }
+        public string? TargetId { get; set; }
+        public Guid? TargetLocationId { get; set; }
     }
 }

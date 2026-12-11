@@ -3,10 +3,10 @@ using FluentAssertions;
 using InventoryX.Application.Commands.RequestHandlers.Reports;
 using InventoryX.Application.Commands.Requests.Reports;
 using InventoryX.Application.DTOs.Common;
+using InventoryX.Application.Exceptions;
 using InventoryX.Application.Extensions;
 using InventoryX.Application.Queries.RequestHandlers.Reports;
 using InventoryX.Application.Queries.Requests.Reports;
-using InventoryX.Application.Exceptions;
 using InventoryX.Common.Tests;
 using InventoryX.Domain.Models.Auditing;
 using Microsoft.EntityFrameworkCore;
@@ -27,8 +27,11 @@ public sealed class ReportScheduleTests : IDisposable
         await using var context = _db.CreateContext();
         var result = await new CreateReportScheduleCommandHandler(context, _mapper).Handle(new CreateReportScheduleCommand
         {
-            ReportType = "sales", Cadence = ReportCadence.Weekly, Format = "xlsx",
-            Recipients = ["owner@example.com"], LocationId = Guid.NewGuid(),
+            ReportType = "sales",
+            Cadence = ReportCadence.Weekly,
+            Format = "xlsx",
+            Recipients = ["owner@example.com"],
+            LocationId = Guid.NewGuid(),
         }, CancellationToken.None);
 
         result.Cadence.Should().Be(ReportCadence.Weekly);
@@ -38,12 +41,52 @@ public sealed class ReportScheduleTests : IDisposable
     }
 
     [Fact]
+    public async Task Update_schedule_validates_version_and_recalculates_timezone_scoped_next_run()
+    {
+        await using var context = _db.CreateContext();
+        var created = await new CreateReportScheduleCommandHandler(context, _mapper).Handle(new CreateReportScheduleCommand
+        {
+            ReportType = "sales",
+            Cadence = ReportCadence.Weekly,
+            Format = "csv",
+            Recipients = ["owner@example.com"],
+        }, CancellationToken.None);
+        var updated = await new UpdateReportScheduleCommandHandler(context, _mapper).Handle(new UpdateReportScheduleCommand(
+            created.Id, created.Version, "sales", ReportCadence.Daily, "pdf", ["finance@example.com"], "Africa/Accra", false), CancellationToken.None);
+
+        updated.Version.Should().Be(created.Version + 1);
+        updated.TimeZoneId.Should().Be("Africa/Accra");
+        updated.IsEnabled.Should().BeFalse();
+        updated.NextRunAt.Should().BeAfter(DateTime.UtcNow);
+        var stale = () => new UpdateReportScheduleCommandHandler(context, _mapper).Handle(new UpdateReportScheduleCommand(
+            created.Id, created.Version, "sales", ReportCadence.Weekly, "csv", ["owner@example.com"], "UTC", true), CancellationToken.None);
+        await stale.Should().ThrowAsync<ConflictException>();
+    }
+
+    [Fact]
+    public async Task Create_schedule_rejects_unknown_timezone()
+    {
+        await using var context = _db.CreateContext();
+        var invalid = () => new CreateReportScheduleCommandHandler(context, _mapper).Handle(new CreateReportScheduleCommand
+        {
+            ReportType = "sales",
+            Cadence = ReportCadence.Daily,
+            Format = "csv",
+            Recipients = ["owner@example.com"],
+            TimeZoneId = "No/Such_Zone",
+        }, CancellationToken.None);
+        await invalid.Should().ThrowAsync<FluentValidation.ValidationException>();
+    }
+
+    [Fact]
     public async Task List_schedules_returns_only_current_tenant_schedules()
     {
         await using var context = _db.CreateContext();
         await new CreateReportScheduleCommandHandler(context, _mapper).Handle(new CreateReportScheduleCommand
         {
-            ReportType = "tax", Cadence = ReportCadence.Monthly, Format = "pdf",
+            ReportType = "tax",
+            Cadence = ReportCadence.Monthly,
+            Format = "pdf",
             Recipients = ["finance@example.com"],
         }, CancellationToken.None);
 
@@ -59,7 +102,9 @@ public sealed class ReportScheduleTests : IDisposable
         await using var context = _db.CreateContext();
         var action = () => new CreateReportScheduleCommandHandler(context, _mapper).Handle(new CreateReportScheduleCommand
         {
-            ReportType = "unknown", Cadence = ReportCadence.Daily, Format = "csv",
+            ReportType = "unknown",
+            Cadence = ReportCadence.Daily,
+            Format = "csv",
             Recipients = ["owner@example.com"],
         }, CancellationToken.None);
 
@@ -72,7 +117,9 @@ public sealed class ReportScheduleTests : IDisposable
         await using var context = _db.CreateContext();
         var created = await new CreateReportScheduleCommandHandler(context, _mapper).Handle(new CreateReportScheduleCommand
         {
-            ReportType = "sales", Cadence = ReportCadence.Daily, Format = "csv",
+            ReportType = "sales",
+            Cadence = ReportCadence.Daily,
+            Format = "csv",
             Recipients = ["owner@example.com"],
         }, CancellationToken.None);
 
@@ -98,7 +145,9 @@ public sealed class ReportScheduleTests : IDisposable
         await using var context = _db.CreateContext();
         var created = await new CreateReportScheduleCommandHandler(context, _mapper).Handle(new CreateReportScheduleCommand
         {
-            ReportType = "stock", Cadence = ReportCadence.Monthly, Format = "pdf",
+            ReportType = "stock",
+            Cadence = ReportCadence.Monthly,
+            Format = "pdf",
             Recipients = ["owner@example.com"],
         }, CancellationToken.None);
 

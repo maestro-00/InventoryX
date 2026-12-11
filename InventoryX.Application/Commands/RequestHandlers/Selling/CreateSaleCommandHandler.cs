@@ -1,3 +1,6 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using InventoryX.Application.Commands.Requests.Selling;
 using InventoryX.Application.DTOs.Selling;
@@ -5,8 +8,8 @@ using InventoryX.Application.Exceptions;
 using InventoryX.Application.Repository;
 using InventoryX.Application.Services.IServices;
 using InventoryX.Application.Validators.Selling;
-using InventoryX.Domain.Models.Inventory;
 using InventoryX.Domain.Models.Catalog;
+using InventoryX.Domain.Models.Inventory;
 using InventoryX.Domain.Models.Selling;
 using InventoryX.Domain.Models.Tenancy;
 using MediatR;
@@ -16,44 +19,136 @@ namespace InventoryX.Application.Commands.RequestHandlers.Selling
 {
     public static class SaleMapping
     {
-        public static SaleDto ToDto(Sale sale) => new()
+        public static SaleDto ToDto(Sale sale, bool canRefund = false, bool canVoid = false)
         {
-            Id = sale.Id,
-            ClientSaleId = sale.ClientSaleId,
-            LocationId = sale.LocationId,
-            RegisterId = sale.RegisterId,
-            ShiftId = sale.ShiftId,
-            CashierId = sale.CashierId,
-            Status = sale.Status.ToString(),
-            Subtotal = sale.Subtotal,
-            DiscountTotal = sale.DiscountTotal,
-            TaxTotal = sale.TaxTotal,
-            GrandTotal = sale.GrandTotal,
-            ChangeDue = sale.ChangeGiven,
-            StockConflictFlag = sale.StockConflictFlag,
-            OccurredAt = sale.OccurredAt,
-            Lines = sale.Lines.Select(l => new SaleLineDto
+            var lines = sale.Lines.Select(line =>
             {
-                Id = l.Id,
-                ProductId = l.ProductId,
-                VariantId = l.VariantId,
-                BatchId = l.BatchId,
-                ProductName = l.ProductName,
-                Qty = l.Qty,
-                UnitPrice = l.UnitPrice,
-                LineDiscount = l.LineDiscount,
-                TaxAmount = l.TaxAmount,
-                LineTotal = l.LineTotal,
-                TaxComponents = l.TaxComponents,
-                Note = l.Note,
-            }).ToList(),
-            Payments = sale.Payments.Select(p => new SalePaymentDto
+                var returnable = sale.Status == SaleStatus.Voided
+                    ? 0m
+                    : Math.Max(0m, line.Qty - line.QtyReturned);
+                var blockers = new List<string>();
+                if (!canRefund) blockers.Add("refund_permission_required");
+                if (sale.Status == SaleStatus.Voided) blockers.Add("sale_voided");
+                if (returnable == 0m) blockers.Add("no_returnable_quantity");
+                var actions = canRefund && returnable > 0m
+                    ? new List<string> { "return", "exchange" }
+                    : [];
+                return new SaleLineDto
+                {
+                    Id = line.Id,
+                    ProductId = line.ProductId,
+                    VariantId = line.VariantId,
+                    BatchId = line.BatchId,
+                    ProductName = line.ProductName,
+                    Qty = line.Qty,
+                    QtyReturned = line.QtyReturned,
+                    QtyReturnable = returnable,
+                    UnitPrice = line.UnitPrice,
+                    LineDiscount = line.LineDiscount,
+                    TaxAmount = line.TaxAmount,
+                    LineTotal = line.LineTotal,
+                    TaxComponents = line.TaxComponents,
+                    Note = line.Note,
+                    AllowedActions = actions,
+                    BlockerCodes = blockers,
+                };
+            }).ToList();
+            var saleBlockers = new List<string>();
+            var saleActions = new List<string>();
+            if (!canRefund) saleBlockers.Add("refund_permission_required");
+            else if (lines.Any(line => line.QtyReturnable > 0m))
             {
-                Tender = p.Tender.ToString(),
-                Amount = p.Amount,
-                Reference = p.Reference,
-            }).ToList(),
-        };
+                saleActions.Add("return");
+                saleActions.Add("exchange");
+            }
+            if (!canVoid) saleBlockers.Add("void_permission_required");
+            else if (sale.Status == SaleStatus.Completed) saleActions.Add("void");
+            else saleBlockers.Add("sale_not_voidable");
+
+            return new SaleDto
+            {
+                Id = sale.Id,
+                ClientSaleId = sale.ClientSaleId,
+                LocationId = sale.LocationId,
+                RegisterId = sale.RegisterId,
+                ShiftId = sale.ShiftId,
+                Version = CreateVersionToken(sale),
+                CashierId = sale.CashierId,
+                Status = sale.Status.ToString(),
+                Subtotal = sale.Subtotal,
+                DiscountTotal = sale.DiscountTotal,
+                TaxTotal = sale.TaxTotal,
+                GrandTotal = sale.GrandTotal,
+                ChangeDue = sale.ChangeGiven,
+                StockConflictFlag = sale.StockConflictFlag,
+                OccurredAt = sale.OccurredAt,
+                AllowedActions = saleActions,
+                BlockerCodes = saleBlockers,
+                Lines = lines,
+                Payments = sale.Payments.Select(payment => new SalePaymentDto
+                {
+                    Tender = payment.Tender.ToString(),
+                    Amount = payment.Amount,
+                    Reference = payment.Reference,
+                }).ToList(),
+            };
+        }
+
+        /// <summary>Opaque digest of the sale version and all terms that affect after-sale eligibility.</summary>
+        public static string CreateVersionToken(Sale sale)
+        {
+            var source = new
+            {
+                sale.Id,
+                sale.TenantId,
+                sale.ClientSaleId,
+                sale.LocationId,
+                sale.RegisterId,
+                sale.ShiftId,
+                sale.CashierId,
+                sale.CustomerId,
+                sale.Channel,
+                sale.OfflineOrigin,
+                sale.StockConflictFlag,
+                sale.Status,
+                sale.OccurredAt,
+                sale.VoidedBy,
+                sale.VoidedAt,
+                sale.Subtotal,
+                sale.DiscountTotal,
+                sale.TaxTotal,
+                sale.GrandTotal,
+                sale.ChangeGiven,
+                RowVersion = sale.RowVersion is { Length: > 0 } rowVersion ? Convert.ToBase64String(rowVersion) : string.Empty,
+                Lines = sale.Lines.OrderBy(line => line.Id).Select(line => new
+                {
+                    line.Id,
+                    line.ProductId,
+                    line.VariantId,
+                    line.BatchId,
+                    line.ProductName,
+                    line.Qty,
+                    line.QtyReturned,
+                    line.UnitPrice,
+                    line.PriceOverridden,
+                    line.LineDiscount,
+                    line.DiscountAuthorizedBy,
+                    line.TaxComponents,
+                    line.TaxAmount,
+                    line.LineTotal,
+                    line.Note,
+                    RowVersion = line.RowVersion is { Length: > 0 } lineVersion ? Convert.ToBase64String(lineVersion) : string.Empty,
+                }).ToArray(),
+                Payments = sale.Payments.OrderBy(payment => payment.Id).Select(payment => new
+                {
+                    payment.Id,
+                    payment.Tender,
+                    payment.Amount,
+                    payment.Reference,
+                }).ToArray(),
+            };
+            return Convert.ToBase64String(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(source)));
+        }
     }
 
     public class CreateSaleCommandHandler(
@@ -203,12 +298,19 @@ namespace InventoryX.Application.Commands.RequestHandlers.Selling
                     allocatedTax += allocationTax;
                     sale.Lines.Add(new SaleLine
                     {
-                        ProductId = product.Id, VariantId = variant?.Id, BatchId = allocation.BatchId,
+                        ProductId = product.Id,
+                        VariantId = variant?.Id,
+                        BatchId = allocation.BatchId,
                         ProductName = variant is null ? product.Name : $"{product.Name} ({variant.Sku ?? "variant"})",
-                        Qty = allocation.Quantity, UnitPrice = unitPrice, PriceOverridden = lineRequest.UnitPrice is not null,
-                        LineDiscount = allocationDiscount, DiscountAuthorizedBy = discountAuthorizedBy,
-                        TaxComponents = taxComponentsJson, TaxAmount = allocationTax,
-                        LineTotal = Math.Round(allocationNet + allocationTax, 2), Note = lineRequest.Note,
+                        Qty = allocation.Quantity,
+                        UnitPrice = unitPrice,
+                        PriceOverridden = lineRequest.UnitPrice is not null,
+                        LineDiscount = allocationDiscount,
+                        DiscountAuthorizedBy = discountAuthorizedBy,
+                        TaxComponents = taxComponentsJson,
+                        TaxAmount = allocationTax,
+                        LineTotal = Math.Round(allocationNet + allocationTax, 2),
+                        Note = lineRequest.Note,
                     });
                 }
 

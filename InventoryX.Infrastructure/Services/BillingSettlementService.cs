@@ -1,10 +1,10 @@
+using System.Text.Json;
 using InventoryX.Application.Services;
 using InventoryX.Application.Services.IServices;
 using InventoryX.Domain.Models.Auditing;
 using InventoryX.Domain.Models.Tenancy;
 using InventoryX.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
-using System.Text.Json;
 
 namespace InventoryX.Infrastructure.Services;
 
@@ -76,11 +76,17 @@ public sealed class BillingSettlementService(AppDbContext context, ITenantContex
                 cancellationToken);
             var replacementInvoice = new BillingInvoice
             {
-                TenantId = intent.TenantId, SubscriptionId = replacementSubscription.Id,
-                PaymentIntentId = intent.Id, Number = $"BILL-{intent.Id:N}",
-                Amount = intent.TotalAmount, TaxAmount = intent.TaxAmount, Currency = intent.Currency,
-                Status = BillingInvoiceStatus.Paid, PaymentReference = attempt.Reference,
-                IssuedAt = confirmedAt, DueAt = confirmedAt,
+                TenantId = intent.TenantId,
+                SubscriptionId = replacementSubscription.Id,
+                PaymentIntentId = intent.Id,
+                Number = $"BILL-{intent.Id:N}",
+                Amount = intent.TotalAmount,
+                TaxAmount = intent.TaxAmount,
+                Currency = intent.Currency,
+                Status = BillingInvoiceStatus.Paid,
+                PaymentReference = attempt.Reference,
+                IssuedAt = confirmedAt,
+                DueAt = confirmedAt,
                 BillingContactSnapshot = replacementTenant.BillingEmail,
                 TaxDetailsSnapshot = replacementTenant.BillingTaxNumber,
             };
@@ -189,8 +195,13 @@ public sealed class BillingSettlementService(AppDbContext context, ITenantContex
             BeforeJson = JsonSerializer.Serialize(beforeState),
             AfterJson = JsonSerializer.Serialize(new
             {
-                intent.Purpose, intent.Status, amount = intent.TotalAmount,
-                intent.Currency, outcome = appliesToAccess ? "confirmed" : "recorded_without_access_change", period.StartAt, period.EndAt,
+                intent.Purpose,
+                intent.Status,
+                amount = intent.TotalAmount,
+                intent.Currency,
+                outcome = appliesToAccess ? "confirmed" : "recorded_without_access_change",
+                period.StartAt,
+                period.EndAt,
             }),
         });
         await BillingCollectionReservation.ReleaseAsync(context, intent, cancellationToken);

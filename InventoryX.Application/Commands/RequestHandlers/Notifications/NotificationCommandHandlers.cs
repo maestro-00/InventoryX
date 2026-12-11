@@ -28,7 +28,9 @@ public sealed class UpdateNotificationPreferencesCommandHandler(
             {
                 preference = new NotificationPreference
                 {
-                    UserId = userId, Type = input.Type, Channel = input.Channel,
+                    UserId = userId,
+                    Type = input.Type,
+                    Channel = input.Channel,
                 };
                 context.NotificationPreferences.Add(preference);
                 stored.Add(preference);
@@ -58,7 +60,9 @@ public sealed class MarkNotificationReadCommandHandler(IAppDbContext context, IT
         {
             context.NotificationReadStates.Add(new NotificationReadState
             {
-                NotificationId = notification.Id, UserId = userId, ReadAt = DateTime.UtcNow,
+                NotificationId = notification.Id,
+                UserId = userId,
+                ReadAt = DateTime.UtcNow,
             });
             await context.SaveChangesAsync(cancellationToken);
         }
@@ -85,7 +89,9 @@ public sealed class MarkAllNotificationsReadCommandHandler(IAppDbContext context
         var now = DateTime.UtcNow;
         context.NotificationReadStates.AddRange(unreadIds.Select(notificationId => new NotificationReadState
         {
-            NotificationId = notificationId, UserId = userId, ReadAt = now,
+            NotificationId = notificationId,
+            UserId = userId,
+            ReadAt = now,
         }));
         if (unreadIds.Count > 0) await context.SaveChangesAsync(cancellationToken);
         return unreadIds.Count;

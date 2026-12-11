@@ -22,6 +22,7 @@ namespace InventoryX.Application.DTOs.Inventory
         public decimal QtyQuarantine { get; init; }
         /// <summary>Null without ViewProfit (FR-050).</summary>
         public decimal? AvgUnitCost { get; init; }
+        public string? StockVersion { get; init; }
     }
 
     public class StockMovementDto

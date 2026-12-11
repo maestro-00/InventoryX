@@ -74,6 +74,10 @@ public sealed class AlertScanWorker(IServiceScopeFactory scopeFactory, ILogger<A
                     $"out-of-stock:{sl.ProductId}:{sl.LocationId}",
                     "Out of Stock",
                     $"{sl.Name} is out of stock at location {sl.LocationId}.",
+                    severity: NotificationSeverity.Critical,
+                    targetKind: NotificationTargetKind.Product,
+                    targetId: sl.ProductId.ToString(),
+                    targetLocationId: sl.LocationId,
                     cancellationToken: cancellationToken);
             }
             else if (sl.QtyOnHand <= sl.ReorderPoint!.Value)
@@ -83,6 +87,10 @@ public sealed class AlertScanWorker(IServiceScopeFactory scopeFactory, ILogger<A
                     $"low-stock:{sl.ProductId}:{sl.LocationId}",
                     "Low Stock",
                     $"{sl.Name} is at {sl.QtyOnHand} (reorder point: {sl.ReorderPoint}).",
+                    severity: NotificationSeverity.Warning,
+                    targetKind: NotificationTargetKind.Product,
+                    targetId: sl.ProductId.ToString(),
+                    targetLocationId: sl.LocationId,
                     cancellationToken: cancellationToken);
             }
         }
@@ -115,6 +123,9 @@ public sealed class AlertScanWorker(IServiceScopeFactory scopeFactory, ILogger<A
                 $"expiry:{batch.Id}",
                 "Expiring Stock",
                 $"Batch {batch.BatchNumber} of {batch.Name} expires on {batch.ExpiresAt:yyyy-MM-dd}.",
+                severity: NotificationSeverity.Warning,
+                targetKind: NotificationTargetKind.Batch,
+                targetId: batch.Id.ToString(),
                 cancellationToken: cancellationToken);
         }
     }

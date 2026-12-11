@@ -16,6 +16,7 @@ namespace InventoryX.Application.DTOs.Selling
     public class ReturnTransactionDto
     {
         public Guid Id { get; init; }
+        public Guid? OperationId { get; set; }
         public Guid OriginalSaleId { get; init; }
         public Guid? ExchangeSaleId { get; init; }
         public string Status { get; init; } = "Completed";

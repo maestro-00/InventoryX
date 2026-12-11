@@ -1,20 +1,20 @@
+using System.IdentityModel.Tokens.Jwt;
 using FluentAssertions;
 using InventoryX.Application.Commands.RequestHandlers.Auth;
 using InventoryX.Application.Commands.Requests.Auth;
+using InventoryX.Application.Options;
 using InventoryX.Application.Services.IServices;
 using InventoryX.Common.Tests;
 using InventoryX.Domain.Models;
 using InventoryX.Domain.Models.Inventory;
 using InventoryX.Domain.Models.Selling;
 using InventoryX.Domain.Models.Tenancy;
+using InventoryX.Infrastructure.Services;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
-using Moq;
-using InventoryX.Infrastructure.Services;
-using InventoryX.Application.Options;
-using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Caching.Memory;
-using System.IdentityModel.Tokens.Jwt;
+using Microsoft.Extensions.Options;
+using Moq;
 
 namespace InventoryX.Application.Tests.Auth;
 
@@ -35,8 +35,12 @@ public sealed class RegisterPinTests : IDisposable
         var role = new Role { Name = "Cashier", Permissions = Permission.Sell, IsSystem = true };
         var user = new User
         {
-            Id = "cashier-1", UserName = "cashier@example.com", Email = "cashier@example.com",
-            TenantId = _tenantId, RoleId = role.Id, LocationScope = location.Id.ToString(),
+            Id = "cashier-1",
+            UserName = "cashier@example.com",
+            Email = "cashier@example.com",
+            TenantId = _tenantId,
+            RoleId = role.Id,
+            LocationScope = location.Id.ToString(),
         };
         context.AddRange(location, register, role, user);
         await context.SaveChangesAsync();
@@ -61,13 +65,24 @@ public sealed class RegisterPinTests : IDisposable
         var deadline = DateTime.UtcNow.AddMinutes(5);
         var location = new Location { Name = "Main" };
         var register = new Register { Name = "R1", LocationId = location.Id };
-        var user = new User { Id = "cashier", UserName = "cashier", TenantId = _tenantId,
-            LocationScope = location.Id.ToString() };
+        var user = new User
+        {
+            Id = "cashier",
+            UserName = "cashier",
+            TenantId = _tenantId,
+            LocationScope = location.Id.ToString()
+        };
         var plan = new PlanDefinition { Name = "Standard", Tier = PlanTier.Standard };
-        var subscription = new Subscription { TenantId = _tenantId, PlanDefinitionId = plan.Id,
+        var subscription = new Subscription
+        {
+            TenantId = _tenantId,
+            PlanDefinitionId = plan.Id,
             Status = grace ? SubscriptionStatus.PastDue : SubscriptionStatus.Active,
-            CurrentPeriodStart = deadline.AddMonths(-1), CurrentPeriodEnd = deadline,
-            GraceExpiresAt = grace ? deadline : null, CancelledAt = grace ? null : deadline };
+            CurrentPeriodStart = deadline.AddMonths(-1),
+            CurrentPeriodEnd = deadline,
+            GraceExpiresAt = grace ? deadline : null,
+            CancelledAt = grace ? null : deadline
+        };
         var hasher = new PasswordHasher<User>();
         context.AddRange(location, register, user, plan, subscription,
             new RegisterPin { UserId = user.Id, PasswordHash = hasher.HashPassword(user, "2468") });

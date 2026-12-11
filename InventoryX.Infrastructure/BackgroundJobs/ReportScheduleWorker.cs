@@ -64,7 +64,8 @@ public sealed class ReportScheduleWorker(IServiceScopeFactory scopes, ILogger<Re
                         report.Content,
                         to));
                 schedule.LastRunAt = to;
-                schedule.NextRunAt = CreateReportScheduleCommandHandler.CalculateNextRun(to, schedule.Cadence);
+                CreateReportScheduleCommandHandler.TryGetTimeZone(schedule.TimeZoneId, out var timeZone);
+                schedule.NextRunAt = CreateReportScheduleCommandHandler.CalculateNextRun(to, schedule.Cadence, timeZone);
                 await context.SaveChangesAsync(cancellationToken);
             }
             catch (Exception error)

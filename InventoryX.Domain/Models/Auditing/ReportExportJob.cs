@@ -2,7 +2,7 @@ using InventoryX.Domain.Models.Common;
 
 namespace InventoryX.Domain.Models.Auditing;
 
-public enum ReportExportStatus { Pending, Completed, Failed }
+public enum ReportExportStatus { Pending, Completed, Failed, Expired }
 
 public sealed class ReportExportJob : BaseModel
 {
@@ -15,4 +15,5 @@ public sealed class ReportExportJob : BaseModel
     public string? Error { get; set; }
     public DateTime RequestedAt { get; set; } = DateTime.UtcNow;
     public DateTime? CompletedAt { get; set; }
+    public DateTime ExpiresAt { get; set; }
 }

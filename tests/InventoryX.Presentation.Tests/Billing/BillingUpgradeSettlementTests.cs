@@ -48,12 +48,23 @@ public sealed class BillingUpgradeSettlementTests
             await context.Database.EnsureCreatedAsync();
             var current = new PlanDefinition { Name = "Standard", Tier = PlanTier.Standard, MonthlyPrice = 30m };
             var target = new PlanDefinition { Name = "Professional", Tier = PlanTier.Professional, MonthlyPrice = 60m };
-            var method = new PaymentMethod { TenantId = tenantId, Kind = PaymentMethodKind.Card,
-                EncryptedAuthorizationCode = "v1:protected", Provider = "paystack" };
+            var method = new PaymentMethod
+            {
+                TenantId = tenantId,
+                Kind = PaymentMethodKind.Card,
+                EncryptedAuthorizationCode = "v1:protected",
+                Provider = "paystack"
+            };
             method.Activate(DateTime.UtcNow);
-            var subscription = new Subscription { TenantId = tenantId, PlanDefinitionId = current.Id,
-                Status = SubscriptionStatus.Active, CurrentPeriodStart = paidThrough.AddMonths(-1),
-                CurrentPeriodEnd = paidThrough, CurrentPaymentMethodId = method.Id };
+            var subscription = new Subscription
+            {
+                TenantId = tenantId,
+                PlanDefinitionId = current.Id,
+                Status = SubscriptionStatus.Active,
+                CurrentPeriodStart = paidThrough.AddMonths(-1),
+                CurrentPeriodEnd = paidThrough,
+                CurrentPaymentMethodId = method.Id
+            };
             context.AddRange(current, target, method, subscription, new Tenant { Id = tenantId, Name = "Upgrade shop", BillingEmail = "owner@example.com" });
             await context.SaveChangesAsync();
             targetId = target.Id;
@@ -109,12 +120,24 @@ public sealed class BillingUpgradeSettlementTests
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var plan = await db.PlanDefinitions.FirstAsync();
             var end = DateTime.UtcNow.AddDays(ended ? -1 : 1);
-            var subscription = new Subscription { TenantId = tenantId, PlanDefinitionId = plan.Id,
+            var subscription = new Subscription
+            {
+                TenantId = tenantId,
+                PlanDefinitionId = plan.Id,
                 Status = ended ? SubscriptionStatus.Cancelled : SubscriptionStatus.Active,
-                CurrentPeriodStart = end.AddMonths(-1), CurrentPeriodEnd = end, CancelledAt = end, PurgeAt = end.AddDays(90) };
+                CurrentPeriodStart = end.AddMonths(-1),
+                CurrentPeriodEnd = end,
+                CancelledAt = end,
+                PurgeAt = end.AddDays(90)
+            };
             db.AddRange(new Tenant { Id = tenantId, Name = "Retained shop" }, subscription,
-                new ScheduledSubscriptionChange { TenantId = tenantId, SubscriptionId = subscription.Id,
-                    Kind = ScheduledChangeKind.Cancel, EffectiveAt = end });
+                new ScheduledSubscriptionChange
+                {
+                    TenantId = tenantId,
+                    SubscriptionId = subscription.Id,
+                    Kind = ScheduledChangeKind.Cancel,
+                    EffectiveAt = end
+                });
             await db.SaveChangesAsync();
         }
         using var client = factory.CreateClient();

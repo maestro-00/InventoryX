@@ -22,7 +22,7 @@ namespace InventoryX.Application.Queries.RequestHandlers.Selling
             if (!await posAccess.CanViewOthersAsync(cancellationToken))
                 query = query.Where(s => s.CashierId == posAccess.UserId);
             return (await query.OrderByDescending(s => s.OccurredAt).ToListAsync(cancellationToken))
-                .Select(SaleMapping.ToDto).ToList();
+                .Select(sale => SaleMapping.ToDto(sale)).ToList();
         }
     }
 

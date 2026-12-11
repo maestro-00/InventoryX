@@ -1,4 +1,5 @@
 using FluentAssertions;
+using InventoryX.Application.Options;
 using InventoryX.Application.Services.IServices;
 using InventoryX.Common.Tests;
 using InventoryX.Domain.Models.Tenancy;
@@ -6,9 +7,8 @@ using InventoryX.Infrastructure.BackgroundJobs;
 using InventoryX.Infrastructure.Data;
 using InventoryX.Infrastructure.Services;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Configuration;
-using InventoryX.Application.Options;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace InventoryX.Infrastructure.Tests.BackgroundJobs;
@@ -139,8 +139,10 @@ public sealed class BillingRenewalTests : IDisposable
         var subscription = await context.Subscriptions.SingleAsync();
         context.ScheduledSubscriptionChanges.Add(new ScheduledSubscriptionChange
         {
-            TenantId = _tenantId, SubscriptionId = subscription.Id,
-            Kind = ScheduledChangeKind.Cancel, EffectiveAt = subscription.CurrentPeriodEnd,
+            TenantId = _tenantId,
+            SubscriptionId = subscription.Id,
+            Kind = ScheduledChangeKind.Cancel,
+            EffectiveAt = subscription.CurrentPeriodEnd,
         });
         subscription.CancelledAt = subscription.CurrentPeriodEnd;
         await context.SaveChangesAsync();
@@ -186,8 +188,14 @@ public sealed class BillingRenewalTests : IDisposable
         await using var context = _db.CreateContext();
         await SeedDueAsync(context, PaymentMethodKind.Card);
         (await context.Tenants.SingleAsync()).BillingEmail = contact;
-        context.Users.Add(new InventoryX.Domain.Models.User { Id = "owner", TenantId = _tenantId,
-            IsOwner = true, Email = "OWNER@example.com", UserName = "owner" });
+        context.Users.Add(new InventoryX.Domain.Models.User
+        {
+            Id = "owner",
+            TenantId = _tenantId,
+            IsOwner = true,
+            Email = "OWNER@example.com",
+            UserName = "owner"
+        });
         await context.SaveChangesAsync();
         var gateway = new FakeGateway { ChargeStatus = "failed" };
         using var services = Services(context, gateway);
@@ -256,8 +264,11 @@ public sealed class BillingRenewalTests : IDisposable
         context.PlanDefinitions.Add(free);
         context.ScheduledSubscriptionChanges.Add(new ScheduledSubscriptionChange
         {
-            TenantId = _tenantId, SubscriptionId = subscription.Id, Kind = ScheduledChangeKind.Downgrade,
-            TargetPlanDefinitionId = free.Id, EffectiveAt = subscription.CurrentPeriodEnd,
+            TenantId = _tenantId,
+            SubscriptionId = subscription.Id,
+            Kind = ScheduledChangeKind.Downgrade,
+            TargetPlanDefinitionId = free.Id,
+            EffectiveAt = subscription.CurrentPeriodEnd,
         });
         await context.SaveChangesAsync();
         var gateway = new FakeGateway { ChargeStatus = "success" };
@@ -284,8 +295,13 @@ public sealed class BillingRenewalTests : IDisposable
         subscription.CancelledAt = DateTime.UtcNow.AddDays(-89);
         subscription.PurgeAt = subscription.CancelledAt.Value.AddDays(90);
         (await context.Tenants.SingleAsync()).BillingEmail = null;
-        context.Users.Add(new InventoryX.Domain.Models.User { Id = "retained-owner", TenantId = _tenantId,
-            IsOwner = true, Email = "owner@example.com" });
+        context.Users.Add(new InventoryX.Domain.Models.User
+        {
+            Id = "retained-owner",
+            TenantId = _tenantId,
+            IsOwner = true,
+            Email = "owner@example.com"
+        });
         await context.SaveChangesAsync();
         using var services = Services(context, new FakeGateway());
         var worker = new BillingWorker(services.GetRequiredService<IServiceScopeFactory>(), NullLogger<BillingWorker>.Instance);
@@ -333,8 +349,13 @@ public sealed class BillingRenewalTests : IDisposable
         {
             var planId = await seed.PlanDefinitions.Select(p => p.Id).SingleAsync();
             seed.Tenants.Add(new Tenant { Id = otherTenant, Name = "Other Shop" });
-            seed.Subscriptions.Add(new Subscription { TenantId = otherTenant, PlanDefinitionId = planId,
-                Status = SubscriptionStatus.Active, CurrentPeriodEnd = DateTime.UtcNow.AddMinutes(-5) });
+            seed.Subscriptions.Add(new Subscription
+            {
+                TenantId = otherTenant,
+                PlanDefinitionId = planId,
+                Status = SubscriptionStatus.Active,
+                CurrentPeriodEnd = DateTime.UtcNow.AddMinutes(-5)
+            });
             await seed.SaveChangesAsync();
         }
         using var services = ScopedServices(new FakeGateway());
@@ -358,8 +379,13 @@ public sealed class BillingRenewalTests : IDisposable
         subscription.PurgeAt = DateTime.UtcNow.AddDays(-1);
         var accepted = DateTime.UtcNow.AddDays(-1);
         subscription.RetentionWarningAcceptedAt = accepted;
-        context.Users.Add(new InventoryX.Domain.Models.User { Id = "late-owner", TenantId = _tenantId,
-            IsOwner = true, Email = "owner@example.com" });
+        context.Users.Add(new InventoryX.Domain.Models.User
+        {
+            Id = "late-owner",
+            TenantId = _tenantId,
+            IsOwner = true,
+            Email = "owner@example.com"
+        });
         await context.SaveChangesAsync();
         using var services = Services(context, new FakeGateway());
         var worker = new BillingWorker(services.GetRequiredService<IServiceScopeFactory>(), NullLogger<BillingWorker>.Instance);
@@ -404,15 +430,36 @@ public sealed class BillingRenewalTests : IDisposable
         subscription.Status = SubscriptionStatus.PastDue;
         subscription.GraceExpiresAt = due.AddDays(7);
         subscription.LastChargeAttemptAt = due.AddMinutes(-1);
-        var period = new BillingPeriod { TenantId = _tenantId, SubscriptionId = subscription.Id,
-            PlanDefinitionId = subscription.PlanDefinitionId, StartAt = due, EndAt = due.AddMonths(1),
-            BaseAmount = 30m, TotalAmount = 30m };
+        var period = new BillingPeriod
+        {
+            TenantId = _tenantId,
+            SubscriptionId = subscription.Id,
+            PlanDefinitionId = subscription.PlanDefinitionId,
+            StartAt = due,
+            EndAt = due.AddMonths(1),
+            BaseAmount = 30m,
+            TotalAmount = 30m
+        };
         period.MarkPastDue();
-        var intent = new PaymentIntent { TenantId = _tenantId, SubscriptionId = subscription.Id,
-            BillingPeriodId = period.Id, Purpose = PaymentIntentPurpose.Renewal, TotalAmount = 30m, IdempotencyKey = "approval-due" };
-        var attempt = new PaymentAttempt { TenantId = _tenantId, PaymentIntentId = intent.Id,
-            PaymentMethodId = subscription.CurrentPaymentMethodId, Status = PaymentAttemptStatus.AwaitingApproval,
-            Reference = "existing-approval", Amount = 30m, InitiatedAt = due };
+        var intent = new PaymentIntent
+        {
+            TenantId = _tenantId,
+            SubscriptionId = subscription.Id,
+            BillingPeriodId = period.Id,
+            Purpose = PaymentIntentPurpose.Renewal,
+            TotalAmount = 30m,
+            IdempotencyKey = "approval-due"
+        };
+        var attempt = new PaymentAttempt
+        {
+            TenantId = _tenantId,
+            PaymentIntentId = intent.Id,
+            PaymentMethodId = subscription.CurrentPaymentMethodId,
+            Status = PaymentAttemptStatus.AwaitingApproval,
+            Reference = "existing-approval",
+            Amount = 30m,
+            InitiatedAt = due
+        };
         context.AddRange(period, intent, attempt);
         await InventoryX.Application.Services.BillingCollectionReservation.AcquireAsync(context, intent, default);
         await context.SaveChangesAsync();
@@ -464,9 +511,14 @@ public sealed class BillingRenewalTests : IDisposable
         subscription.BillingCycle = source;
         subscription.BillingAnchor = source == BillingCycle.Monthly ? due.AddMonths(-1) : due.AddYears(-1);
         subscription.CurrentPeriodStart = subscription.BillingAnchor;
-        context.ScheduledSubscriptionChanges.Add(new ScheduledSubscriptionChange { TenantId = _tenantId,
-            SubscriptionId = subscription.Id, Kind = ScheduledChangeKind.CycleSwitch, TargetCycle = target,
-            EffectiveAt = due });
+        context.ScheduledSubscriptionChanges.Add(new ScheduledSubscriptionChange
+        {
+            TenantId = _tenantId,
+            SubscriptionId = subscription.Id,
+            Kind = ScheduledChangeKind.CycleSwitch,
+            TargetCycle = target,
+            EffectiveAt = due
+        });
         await context.SaveChangesAsync();
         using var services = Services(context, new FakeGateway { ChargeStatus = "pending", VerificationStatus = "pending" });
 
@@ -515,11 +567,16 @@ public sealed class BillingRenewalTests : IDisposable
         var originalPlan = subscription.PlanDefinitionId;
         var targetPlan = new PlanDefinition { Name = "Target", Tier = PlanTier.Standard, MonthlyPrice = 15m, AnnualPrice = 150m };
         context.PlanDefinitions.Add(targetPlan);
-        var change = new ScheduledSubscriptionChange { TenantId = _tenantId, SubscriptionId = subscription.Id,
+        var change = new ScheduledSubscriptionChange
+        {
+            TenantId = _tenantId,
+            SubscriptionId = subscription.Id,
             Kind = cycleSwitch ? ScheduledChangeKind.CycleSwitch : ScheduledChangeKind.Downgrade,
             TargetPlanDefinitionId = cycleSwitch ? originalPlan : targetPlan.Id,
             TargetCycle = cycleSwitch ? BillingCycle.Annual : BillingCycle.Monthly,
-            QuotedNextPeriodAmount = cycleSwitch ? 300m : 15m, EffectiveAt = due };
+            QuotedNextPeriodAmount = cycleSwitch ? 300m : 15m,
+            EffectiveAt = due
+        };
         (await context.PlanDefinitions.SingleAsync(p => p.Id == originalPlan)).AnnualPrice = 300m;
         context.ScheduledSubscriptionChanges.Add(change);
         await context.SaveChangesAsync();
@@ -576,9 +633,16 @@ public sealed class BillingRenewalTests : IDisposable
         await SeedDueAsync(context, PaymentMethodKind.MobileMoney, due);
         var subscription = await context.Subscriptions.SingleAsync();
         var free = new PlanDefinition { Name = "Free", Tier = PlanTier.Free };
-        context.AddRange(free, new ScheduledSubscriptionChange { TenantId = _tenantId, SubscriptionId = subscription.Id,
-            Kind = ScheduledChangeKind.Downgrade, TargetPlanDefinitionId = free.Id, TargetCycle = BillingCycle.Monthly,
-            QuotedNextPeriodAmount = 0m, EffectiveAt = due });
+        context.AddRange(free, new ScheduledSubscriptionChange
+        {
+            TenantId = _tenantId,
+            SubscriptionId = subscription.Id,
+            Kind = ScheduledChangeKind.Downgrade,
+            TargetPlanDefinitionId = free.Id,
+            TargetCycle = BillingCycle.Monthly,
+            QuotedNextPeriodAmount = 0m,
+            EffectiveAt = due
+        });
         await context.SaveChangesAsync();
         var gateway = new FakeGateway { ChargeStatus = "success" };
         using var services = Services(context, gateway);
@@ -642,10 +706,16 @@ public sealed class BillingRenewalTests : IDisposable
         await SeedDueAsync(context, PaymentMethodKind.MobileMoney, due);
         var subscription = await context.Subscriptions.SingleAsync();
         var target = new PlanDefinition { Name = "Confirmed target", Tier = PlanTier.Standard, MonthlyPrice = 20m };
-        context.AddRange(target, new ScheduledSubscriptionChange { TenantId = _tenantId,
-            SubscriptionId = subscription.Id, Kind = ScheduledChangeKind.Downgrade,
-            TargetPlanDefinitionId = target.Id, TargetCycle = BillingCycle.Monthly,
-            QuotedNextPeriodAmount = 15m, EffectiveAt = due });
+        context.AddRange(target, new ScheduledSubscriptionChange
+        {
+            TenantId = _tenantId,
+            SubscriptionId = subscription.Id,
+            Kind = ScheduledChangeKind.Downgrade,
+            TargetPlanDefinitionId = target.Id,
+            TargetCycle = BillingCycle.Monthly,
+            QuotedNextPeriodAmount = 15m,
+            EffectiveAt = due
+        });
         await context.SaveChangesAsync();
         var gateway = new FakeGateway { ChargeStatus = "pending", VerificationStatus = "pending" };
         using var services = Services(context, gateway);
@@ -683,19 +753,31 @@ public sealed class BillingRenewalTests : IDisposable
     {
         var due = dueAt ?? DateTime.UtcNow.AddMinutes(-2);
         var plan = new PlanDefinition { Name = "Standard", Tier = PlanTier.Standard, MonthlyPrice = 30m };
-        var method = new PaymentMethod { TenantId = _tenantId, Kind = kind,
+        var method = new PaymentMethod
+        {
+            TenantId = _tenantId,
+            Kind = kind,
             RenewalMode = kind == PaymentMethodKind.Card ? PaymentRenewalMode.Automatic : PaymentRenewalMode.OwnerApproval,
-            Provider = kind == PaymentMethodKind.Card ? "paystack" : "mtn", MaskedIdentifier = "**** 4567",
+            Provider = kind == PaymentMethodKind.Card ? "paystack" : "mtn",
+            MaskedIdentifier = "**** 4567",
             EncryptedAuthorizationCode = kind == PaymentMethodKind.Card ? "v1:AUTH-1" : null,
-            EncryptedPhoneNumber = kind == PaymentMethodKind.MobileMoney ? "v1:0241234567" : null };
+            EncryptedPhoneNumber = kind == PaymentMethodKind.MobileMoney ? "v1:0241234567" : null
+        };
         method.Activate(due.AddDays(-20));
         context.Tenants.Add(new Tenant { Id = _tenantId, Name = "Shop", BillingEmail = "owner@example.com" });
         context.PlanDefinitions.Add(plan);
         context.PaymentMethods.Add(method);
-        context.Subscriptions.Add(new Subscription { TenantId = _tenantId, PlanDefinitionId = plan.Id,
-            Status = SubscriptionStatus.Active, BillingCycle = BillingCycle.Monthly,
-            BillingAnchor = due.AddMonths(-1), CurrentPeriodStart = due.AddMonths(-1),
-            CurrentPeriodEnd = due, CurrentPaymentMethodId = method.Id });
+        context.Subscriptions.Add(new Subscription
+        {
+            TenantId = _tenantId,
+            PlanDefinitionId = plan.Id,
+            Status = SubscriptionStatus.Active,
+            BillingCycle = BillingCycle.Monthly,
+            BillingAnchor = due.AddMonths(-1),
+            CurrentPeriodStart = due.AddMonths(-1),
+            CurrentPeriodEnd = due,
+            CurrentPaymentMethodId = method.Id
+        });
         await context.SaveChangesAsync();
     }
 

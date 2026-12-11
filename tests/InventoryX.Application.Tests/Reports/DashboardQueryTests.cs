@@ -50,8 +50,15 @@ public sealed class DashboardQueryTests : IDisposable
 
     private static Sale SaleAt(DateTime occurredAt, decimal total, decimal quantity, SaleStatus status = SaleStatus.Completed) => new()
     {
-        LocationId = Guid.NewGuid(), RegisterId = Guid.NewGuid(), ShiftId = Guid.NewGuid(), CashierId = "cashier",
-        ClientSaleId = Guid.NewGuid(), OccurredAt = occurredAt, Status = status, GrandTotal = total, Subtotal = total,
+        LocationId = Guid.NewGuid(),
+        RegisterId = Guid.NewGuid(),
+        ShiftId = Guid.NewGuid(),
+        CashierId = "cashier",
+        ClientSaleId = Guid.NewGuid(),
+        OccurredAt = occurredAt,
+        Status = status,
+        GrandTotal = total,
+        Subtotal = total,
         Lines = [new SaleLine { ProductId = Guid.NewGuid(), ProductName = "Item", Qty = quantity, UnitPrice = total / quantity, LineTotal = total }],
     };
 

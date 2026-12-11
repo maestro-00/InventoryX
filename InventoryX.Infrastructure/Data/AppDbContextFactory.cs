@@ -1,7 +1,7 @@
+using System.Reflection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 using Microsoft.Extensions.Configuration;
-using System.Reflection;
 
 namespace InventoryX.Infrastructure.Data
 {
@@ -22,7 +22,8 @@ namespace InventoryX.Infrastructure.Data
                 .AddUserSecrets(presentation, optional: true)
                 .AddEnvironmentVariables()
                 .Build();
-            var connectionString = configuration.GetConnectionString("DefaultConnection");
+            var connectionString = Environment.GetEnvironmentVariable("ConnectionStrings__DefaultConnection")
+                ?? configuration.GetConnectionString("DefaultConnection");
             if (string.IsNullOrWhiteSpace(connectionString) || connectionString.StartsWith("===", StringComparison.Ordinal))
                 throw new InvalidOperationException("Set ConnectionStrings:DefaultConnection in user secrets or ConnectionStrings__DefaultConnection in the environment.");
             var options = new DbContextOptionsBuilder<AppDbContext>()

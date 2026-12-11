@@ -25,6 +25,7 @@ public sealed class GetTransfersQueryHandler(IAppDbContext context)
                 item.FromLocationId,
                 item.ToLocationId,
                 item.Status.ToString(),
+                item.ProtocolVersion.ToString(),
                 item.DiscrepancyReason,
                 item.CreatedAt))
             .ToListAsync(cancellationToken);

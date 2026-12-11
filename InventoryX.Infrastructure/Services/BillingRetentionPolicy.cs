@@ -46,8 +46,15 @@ internal static class BillingRetentionPolicy
         var key = $"billing:purge:{subscription.Id:N}:{Utc(deadline):O}";
         if (!context.OutboxMessages.Local.Any(m => m.IdempotencyKey == key) &&
             !await context.OutboxMessages.AnyAsync(m => m.IdempotencyKey == key, cancellationToken))
-            context.OutboxMessages.Add(new OutboxMessage { TenantId = subscription.TenantId,
-                Type = "tenant.purge.requested", IdempotencyKey = key, Payload = "{}", OccurredAt = now, AvailableAt = now });
+            context.OutboxMessages.Add(new OutboxMessage
+            {
+                TenantId = subscription.TenantId,
+                Type = "tenant.purge.requested",
+                IdempotencyKey = key,
+                Payload = "{}",
+                OccurredAt = now,
+                AvailableAt = now
+            });
     }
 
     private static DateTime Utc(DateTime value) => DateTime.SpecifyKind(value, DateTimeKind.Utc);

@@ -1,8 +1,8 @@
 using InventoryX.Application.Options;
 using InventoryX.Application.Services.IServices;
+using Microsoft.AspNetCore.Identity.UI.Services;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Microsoft.AspNetCore.Identity.UI.Services;
 using SendGrid;
 using SendGrid.Helpers.Mail;
 
@@ -60,8 +60,10 @@ public class EmailSender : IEmailSender, IAttachmentEmailSender
         var client = _client ?? new SendGridClient(Options.SendGridKey);
         var message = new SendGridMessage
         {
-            From = new EmailAddress(Options.SenderEmail, Options.SenderName), Subject = subject,
-            PlainTextContent = "Please see the attached document.", HtmlContent = htmlBody,
+            From = new EmailAddress(Options.SenderEmail, Options.SenderName),
+            Subject = subject,
+            PlainTextContent = "Please see the attached document.",
+            HtmlContent = htmlBody,
         };
         message.AddTo(new EmailAddress(to));
         message.AddAttachment(fileName, Convert.ToBase64String(content), contentType);

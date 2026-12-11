@@ -69,6 +69,7 @@ namespace InventoryX.Application.Queries.RequestHandlers.Inventory
                 QtyInTransit = s.QtyInTransit,
                 QtyQuarantine = s.QtyQuarantine,
                 AvgUnitCost = request.IncludeCost ? s.AvgUnitCost : null,
+                StockVersion = Convert.ToBase64String(s.RowVersion ?? []),
             }).ToList(), request.Page, request.PageSize, total);
         }
 
@@ -117,9 +118,17 @@ namespace InventoryX.Application.Queries.RequestHandlers.Inventory
                 .Skip(request.Skip).Take(request.PageSize)
                 .Select(m => new StockMovementDto
                 {
-                    Id = m.Id, Type = m.Type.ToString(), ProductId = m.ProductId, VariantId = m.VariantId,
-                    BatchId = m.BatchId, LocationId = m.LocationId, QtyDelta = m.QtyDelta,
-                    ReasonCode = m.ReasonCode, Note = m.Note, UserId = m.UserId, OccurredAt = m.OccurredAt,
+                    Id = m.Id,
+                    Type = m.Type.ToString(),
+                    ProductId = m.ProductId,
+                    VariantId = m.VariantId,
+                    BatchId = m.BatchId,
+                    LocationId = m.LocationId,
+                    QtyDelta = m.QtyDelta,
+                    ReasonCode = m.ReasonCode,
+                    Note = m.Note,
+                    UserId = m.UserId,
+                    OccurredAt = m.OccurredAt,
                 }).ToListAsync(cancellationToken);
             return PagedResult<StockMovementDto>.Create(rows, request.Page, request.PageSize, total);
         }

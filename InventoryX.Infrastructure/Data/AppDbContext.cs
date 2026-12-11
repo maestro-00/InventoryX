@@ -6,17 +6,18 @@ using InventoryX.Domain.Models.Auditing;
 using InventoryX.Domain.Models.Catalog;
 using InventoryX.Domain.Models.Common;
 using InventoryX.Domain.Models.Inventory;
-using InventoryX.Domain.Models.Selling;
-using InventoryX.Domain.Models.Tenancy;
 using InventoryX.Domain.Models.Purchasing;
+using InventoryX.Domain.Models.Selling;
 using InventoryX.Domain.Models.Sync;
+using InventoryX.Domain.Models.Tenancy;
+using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 
 namespace InventoryX.Infrastructure.Data
 {
     public class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext? tenantContext = null)
-        : IdentityDbContext<User>(options), IAppDbContext
+        : IdentityDbContext<User>(options), IAppDbContext, IDataProtectionKeyContext
     {
         private readonly ITenantContext? _tenantContext = tenantContext;
 
@@ -26,12 +27,16 @@ namespace InventoryX.Infrastructure.Data
         public void DiscardChanges() => ChangeTracker.Clear();
 
         public DbSet<Tenant> Tenants => Set<Tenant>();
+        public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
         public DbSet<PlanDefinition> PlanDefinitions => Set<PlanDefinition>();
         public DbSet<Subscription> Subscriptions => Set<Subscription>();
         public DbSet<BillingPeriod> BillingPeriods => Set<BillingPeriod>();
         public DbSet<BillingQuote> BillingQuotes => Set<BillingQuote>();
         public DbSet<PaymentIntent> PaymentIntents => Set<PaymentIntent>();
         public DbSet<BillingIdempotencyRecord> BillingIdempotencyRecords => Set<BillingIdempotencyRecord>();
+        public DbSet<OperationIdentity> OperationIdentities => Set<OperationIdentity>();
+        public DbSet<ApprovalChallenge> ApprovalChallenges => Set<ApprovalChallenge>();
+        public DbSet<ApprovalGrant> ApprovalGrants => Set<ApprovalGrant>();
         public DbSet<PaymentAttempt> PaymentAttempts => Set<PaymentAttempt>();
         public DbSet<PaymentMethod> PaymentMethods => Set<PaymentMethod>();
         public DbSet<ScheduledSubscriptionChange> ScheduledSubscriptionChanges => Set<ScheduledSubscriptionChange>();
@@ -59,6 +64,8 @@ namespace InventoryX.Infrastructure.Data
         public DbSet<StockMovement> StockMovements => Set<StockMovement>();
         public DbSet<StockTransfer> StockTransfers => Set<StockTransfer>();
         public DbSet<StockTransferLine> StockTransferLines => Set<StockTransferLine>();
+        public DbSet<StockTransferReceipt> StockTransferReceipts => Set<StockTransferReceipt>();
+        public DbSet<StockTransferReceiptLine> StockTransferReceiptLines => Set<StockTransferReceiptLine>();
         public DbSet<StockAdjustment> StockAdjustments => Set<StockAdjustment>();
         public DbSet<StockAdjustmentLine> StockAdjustmentLines => Set<StockAdjustmentLine>();
         public DbSet<AdjustmentReason> AdjustmentReasons => Set<AdjustmentReason>();
@@ -85,6 +92,8 @@ namespace InventoryX.Infrastructure.Data
         public DbSet<GoodsReceiptLine> GoodsReceiptLines => Set<GoodsReceiptLine>();
         public DbSet<SupplierInvoice> SupplierInvoices => Set<SupplierInvoice>();
         public DbSet<SupplierInvoiceLine> SupplierInvoiceLines => Set<SupplierInvoiceLine>();
+        public DbSet<LandedCostAllocation> LandedCostAllocations => Set<LandedCostAllocation>();
+        public DbSet<LandedCostAllocationLine> LandedCostAllocationLines => Set<LandedCostAllocationLine>();
         public DbSet<RejectedOfflineSale> RejectedOfflineSales => Set<RejectedOfflineSale>();
 
         protected override void OnModelCreating(ModelBuilder builder)
@@ -172,6 +181,52 @@ namespace InventoryX.Infrastructure.Data
             builder.Entity<UsageCounter>()
                 .HasIndex(c => new { c.TenantId, c.Metric, c.PeriodKey }).IsUnique();
 
+            builder.Entity<OperationIdentity>(entity =>
+            {
+                entity.Property(item => item.ActorId).HasMaxLength(450).IsRequired();
+                entity.Property(item => item.OperationKind).HasMaxLength(120).IsRequired();
+                entity.Property(item => item.Key).HasMaxLength(200).IsRequired();
+                entity.Property(item => item.PayloadHash).HasMaxLength(128).IsRequired();
+                entity.Property(item => item.State).HasConversion<string>().HasMaxLength(24);
+                entity.Property(item => item.ResultReferenceType).HasMaxLength(120);
+                entity.Property(item => item.ResultReferenceId).HasMaxLength(450);
+                entity.Property(item => item.SafeErrorCode).HasMaxLength(120);
+                entity.HasIndex(item => new { item.TenantId, item.ActorId, item.OperationKind, item.Key })
+                    .IsUnique().HasDatabaseName("UX_OperationIdentities_Tenant_Actor_Kind_Key");
+            });
+
+            builder.Entity<ApprovalChallenge>(entity =>
+            {
+                entity.Property(item => item.RequesterUserId).HasMaxLength(450).IsRequired();
+                entity.Property(item => item.ManagerUserId).HasMaxLength(450).IsRequired();
+                entity.Property(item => item.Action).HasMaxLength(40).IsRequired();
+                entity.Property(item => item.ReviewDigest).HasMaxLength(128).IsRequired();
+                entity.Property(item => item.SourceVersion).HasMaxLength(128).IsRequired();
+                entity.Property(item => item.OperationKey).HasMaxLength(200).IsRequired();
+                entity.Property(item => item.ProtectedReviewPayload).IsRequired();
+                entity.Property(item => item.Amount).HasPrecision(18, 4);
+                entity.Property(item => item.Status).HasConversion<string>().HasMaxLength(24);
+                entity.HasIndex(item => new { item.TenantId, item.RequesterUserId, item.OperationKey }).IsUnique()
+                    .HasDatabaseName("UX_ApprovalChallenges_Tenant_Requester_Operation");
+                entity.HasIndex(item => new { item.TenantId, item.ExpiresAtUtc });
+            });
+            builder.Entity<ApprovalGrant>(entity =>
+            {
+                entity.Property(item => item.RequesterUserId).HasMaxLength(450).IsRequired();
+                entity.Property(item => item.ApproverUserId).HasMaxLength(450).IsRequired();
+                entity.Property(item => item.Action).HasMaxLength(40).IsRequired();
+                entity.Property(item => item.ReviewDigest).HasMaxLength(128).IsRequired();
+                entity.Property(item => item.SourceVersion).HasMaxLength(128).IsRequired();
+                entity.Property(item => item.OperationKey).HasMaxLength(200).IsRequired();
+                entity.Property(item => item.ConsumedOperationKey).HasMaxLength(200);
+                entity.Property(item => item.Amount).HasPrecision(18, 4);
+                entity.HasIndex(item => new { item.TenantId, item.OperationKey }).IsUnique()
+                    .HasDatabaseName("UX_ApprovalGrants_Tenant_Operation");
+                entity.HasIndex(item => new { item.TenantId, item.ExpiresAtUtc });
+                entity.HasOne<ApprovalChallenge>().WithMany().HasForeignKey(item => item.ChallengeId)
+                    .OnDelete(DeleteBehavior.Restrict);
+            });
+
             builder.Entity<Role>().HasIndex(r => r.Name).IsUnique();
 
             builder.Entity<AuditLogEntry>().HasIndex(a => new { a.TenantId, a.OccurredAt });
@@ -193,6 +248,7 @@ namespace InventoryX.Infrastructure.Data
                 .HasIndex(item => new { item.TenantId, item.UserId, item.DigestType, item.PeriodKey }).IsUnique();
             builder.Entity<ReportExportJob>().HasIndex(job => new { job.TenantId, job.Status, job.RequestedAt });
             builder.Entity<ReportSchedule>().HasIndex(schedule => new { schedule.TenantId, schedule.IsActive, schedule.NextRunAt });
+            builder.Entity<ReportSchedule>().Property(schedule => schedule.Version).IsConcurrencyToken();
 
             builder.Entity<TaxTreatment>().HasIndex(t => t.Code).IsUnique();
 
@@ -227,11 +283,42 @@ namespace InventoryX.Infrastructure.Data
             builder.Entity<StockTransfer>().HasIndex(t => new { t.TenantId, t.Status });
             builder.Entity<StockTransfer>()
                 .HasMany(t => t.Lines).WithOne().HasForeignKey(line => line.StockTransferId).OnDelete(DeleteBehavior.Cascade);
+            builder.Entity<StockTransfer>().Property(transfer => transfer.ProtocolVersion)
+                .HasConversion<int>().HasDefaultValue(StockTransferProtocolVersion.LegacyV1);
+            builder.Entity<StockTransferLine>().Property(line => line.CumulativeQtyReceived).HasPrecision(18, 3);
+            builder.Entity<StockTransferReceipt>(entity =>
+            {
+                entity.Property(receipt => receipt.ClientOperationId).HasMaxLength(200).IsRequired();
+                entity.Property(receipt => receipt.ExpectedTransferVersion).HasMaxLength(128).IsRequired();
+                entity.Property(receipt => receipt.ResultingTransferVersion).HasMaxLength(128).IsRequired();
+                entity.Property(receipt => receipt.DiscrepancyReason).HasMaxLength(500);
+                entity.HasIndex(receipt => new { receipt.TenantId, receipt.StockTransferId, receipt.ClientOperationId })
+                    .IsUnique().HasDatabaseName("UX_StockTransferReceipts_Tenant_Transfer_ClientOperation");
+                entity.HasIndex(receipt => receipt.OperationId).IsUnique()
+                    .HasDatabaseName("UX_StockTransferReceipts_Operation");
+                entity.HasOne<StockTransfer>().WithMany(transfer => transfer.Receipts)
+                    .HasForeignKey(receipt => receipt.StockTransferId).OnDelete(DeleteBehavior.Cascade);
+                entity.HasOne<OperationIdentity>().WithMany().HasForeignKey(receipt => receipt.OperationId)
+                    .OnDelete(DeleteBehavior.Restrict);
+                entity.HasOne<AuditLogEntry>().WithMany().HasForeignKey(receipt => receipt.AuditLogId)
+                    .OnDelete(DeleteBehavior.SetNull);
+                entity.HasMany(receipt => receipt.Lines).WithOne()
+                    .HasForeignKey(line => line.StockTransferReceiptId).OnDelete(DeleteBehavior.Cascade);
+            });
+            builder.Entity<StockTransferReceiptLine>(entity =>
+            {
+                entity.Property(line => line.QuantityReceived).HasPrecision(18, 3);
+                entity.Property(line => line.OutstandingQuantityAfter).HasPrecision(18, 3);
+                entity.Property(line => line.DiscrepancyReason).HasMaxLength(500);
+                entity.HasOne<StockTransferLine>().WithMany().HasForeignKey(line => line.StockTransferLineId)
+                    .OnDelete(DeleteBehavior.Restrict);
+            });
             builder.Entity<StockAdjustment>().HasIndex(adjustment => new { adjustment.TenantId, adjustment.Status });
             builder.Entity<StockAdjustment>()
                 .HasMany(adjustment => adjustment.Lines).WithOne().HasForeignKey(line => line.StockAdjustmentId).OnDelete(DeleteBehavior.Cascade);
             builder.Entity<AdjustmentReason>().HasIndex(reason => new { reason.TenantId, reason.Code }).IsUnique();
             builder.Entity<StockCount>().HasIndex(count => new { count.TenantId, count.LocationId, count.Status });
+            builder.Entity<StockCount>().Property(count => count.ReviewerReason).HasMaxLength(500);
             builder.Entity<StockCount>().HasMany(count => count.Lines).WithOne().HasForeignKey(line => line.StockCountId).OnDelete(DeleteBehavior.Cascade);
 
             builder.Entity<Register>().HasIndex(r => new { r.TenantId, r.LocationId });
@@ -279,6 +366,11 @@ namespace InventoryX.Infrastructure.Data
             builder.Entity<SupplierInvoice>().HasOne(item => item.PurchaseOrder).WithMany().HasForeignKey(item => item.PurchaseOrderId).OnDelete(DeleteBehavior.Restrict);
             builder.Entity<SupplierInvoice>().HasMany(item => item.Lines).WithOne().HasForeignKey(item => item.SupplierInvoiceId).OnDelete(DeleteBehavior.Cascade);
             builder.Entity<SupplierInvoice>().Ignore(item => item.TotalAmount);
+            builder.Entity<LandedCostAllocation>().HasMany(item => item.Lines).WithOne().HasForeignKey(item => item.LandedCostAllocationId).OnDelete(DeleteBehavior.Cascade);
+            builder.Entity<LandedCostAllocation>().HasOne<GoodsReceipt>().WithMany().HasForeignKey(item => item.GoodsReceiptId).OnDelete(DeleteBehavior.Restrict);
+            builder.Entity<LandedCostAllocationLine>().HasOne<GoodsReceiptLine>().WithMany().HasForeignKey(item => item.GoodsReceiptLineId).OnDelete(DeleteBehavior.Restrict);
+            builder.Entity<LandedCostAllocation>().HasIndex(item => new { item.TenantId, item.GoodsReceiptId, item.AllocatedAt });
+            builder.Entity<LandedCostAllocationLine>().HasIndex(item => new { item.TenantId, item.GoodsReceiptLineId });
             builder.Entity<RejectedOfflineSale>()
                 .HasIndex(item => new { item.TenantId, item.ClientSaleId, item.Status });
 
@@ -299,7 +391,10 @@ namespace InventoryX.Infrastructure.Data
                     .IsConcurrencyToken();
                 if (entityType.ClrType == typeof(Subscription) || entityType.ClrType == typeof(BillingPeriod)
                     || entityType.ClrType == typeof(PaymentIntent) || entityType.ClrType == typeof(PaymentAttempt)
-                    || entityType.ClrType == typeof(PaymentMethod) || entityType.ClrType == typeof(ScheduledSubscriptionChange))
+                    || entityType.ClrType == typeof(PaymentMethod) || entityType.ClrType == typeof(ScheduledSubscriptionChange)
+                    || entityType.ClrType == typeof(Sale) || entityType.ClrType == typeof(StockLevel) || entityType.ClrType == typeof(StockCount)
+                    || entityType.ClrType == typeof(StockTransfer) || entityType.ClrType == typeof(PurchaseOrder)
+                    || entityType.ClrType == typeof(GoodsReceipt))
                     version.ValueGeneratedNever();
                 else
                     version.ValueGeneratedOnAddOrUpdate();

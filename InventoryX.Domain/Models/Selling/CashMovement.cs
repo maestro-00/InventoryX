@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations.Schema;
 using InventoryX.Domain.Models.Common;
 
 namespace InventoryX.Domain.Models.Selling;
+
 public enum CashMovementType { CashIn, CashOut }
 public sealed class CashMovement : BaseModel
 {

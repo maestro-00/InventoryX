@@ -47,7 +47,9 @@ public sealed class BillingAuthorizationContractTests
                 context.Subscriptions.Add(subscription);
                 context.BillingInvoices.Add(new BillingInvoice
                 {
-                    TenantId = tenantId, SubscriptionId = subscription.Id, Number = number,
+                    TenantId = tenantId,
+                    SubscriptionId = subscription.Id,
+                    Number = number,
                 });
             }
             await context.SaveChangesAsync();

@@ -12,5 +12,5 @@ public sealed class GetSyncConflictsQueryHandler(IAppDbContext context) : IReque
     public async Task<List<SaleDto>> Handle(GetSyncConflictsQuery request, CancellationToken cancellationToken) =>
         (await context.Sales.AsNoTracking().Include(s => s.Lines).Include(s => s.Payments)
             .Where(s => s.StockConflictFlag).OrderBy(s => s.OccurredAt).ToListAsync(cancellationToken))
-        .Select(SaleMapping.ToDto).ToList();
+        .Select(sale => SaleMapping.ToDto(sale)).ToList();
 }

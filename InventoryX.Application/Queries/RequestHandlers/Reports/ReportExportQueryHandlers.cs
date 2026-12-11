@@ -31,13 +31,18 @@ public sealed class ExportReportCommandHandler(ISender sender, IReportExportServ
             return new ReportExportResult(null, ReportExportStatus.Completed, false, document.FileName, document.ContentType, document.Content);
         var job = new ReportExportJob
         {
-            ReportType = request.ReportType, Format = request.Format, Status = ReportExportStatus.Completed,
-            FileName = document.FileName, ContentType = document.ContentType, Content = document.Content,
+            ReportType = request.ReportType,
+            Format = request.Format,
+            Status = ReportExportStatus.Completed,
+            FileName = document.FileName,
+            ContentType = document.ContentType,
+            Content = document.Content,
             CompletedAt = DateTime.UtcNow,
+            ExpiresAt = DateTime.UtcNow.AddDays(7),
         };
         context.ReportExportJobs.Add(job);
         await context.SaveChangesAsync(cancellationToken);
-        return new ReportExportResult(job.Id, job.Status, true);
+        return new ReportExportResult(job.Id, job.Status, true, ExpiresAt: job.ExpiresAt);
     }
 
     private static IReadOnlyList<IReadOnlyDictionary<string, object?>> ToRows(object report)
@@ -51,9 +56,15 @@ public sealed class ExportReportCommandHandler(ISender sender, IReportExportServ
     }
 
     private static object? Scalar(JsonElement value) => value.ValueKind switch
-    { JsonValueKind.String when value.TryGetDateTime(out var date) => date, JsonValueKind.String => value.GetString(),
-      JsonValueKind.Number when value.TryGetDecimal(out var number) => number, JsonValueKind.True => true,
-      JsonValueKind.False => false, JsonValueKind.Null => null, _ => value.ToString() };
+    {
+        JsonValueKind.String when value.TryGetDateTime(out var date) => date,
+        JsonValueKind.String => value.GetString(),
+        JsonValueKind.Number when value.TryGetDecimal(out var number) => number,
+        JsonValueKind.True => true,
+        JsonValueKind.False => false,
+        JsonValueKind.Null => null,
+        _ => value.ToString()
+    };
 }
 
 public sealed class GetReportExportJobQueryHandler(IAppDbContext context) : IRequestHandler<GetReportExportJobQuery, ReportExportResult>
@@ -62,7 +73,9 @@ public sealed class GetReportExportJobQueryHandler(IAppDbContext context) : IReq
     {
         var job = await context.ReportExportJobs.AsNoTracking().SingleOrDefaultAsync(item => item.Id == request.JobId, cancellationToken)
             ?? throw new NotFoundException("Report export job not found.");
+        if (job.ExpiresAt <= DateTime.UtcNow)
+            return new ReportExportResult(job.Id, ReportExportStatus.Expired, false, Error: "This export has expired. Generate a new export.", ExpiresAt: job.ExpiresAt);
         return new ReportExportResult(job.Id, job.Status, job.Status == ReportExportStatus.Pending,
-            job.FileName, job.ContentType, job.Content, job.Error);
+            job.FileName, job.ContentType, job.Content, job.Error, job.ExpiresAt);
     }
 }

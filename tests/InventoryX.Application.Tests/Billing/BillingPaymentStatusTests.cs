@@ -16,11 +16,22 @@ public sealed class BillingPaymentStatusTests
         var tenantId = db.TenantContext.TenantId!.Value;
         var plan = new PlanDefinition { Name = "Paid" };
         var subscription = new Subscription { TenantId = tenantId, PlanDefinitionId = plan.Id };
-        var intent = new PaymentIntent { TenantId = tenantId, SubscriptionId = subscription.Id,
-            Purpose = PaymentIntentPurpose.MethodVerification, IdempotencyKey = "resume-checkout" };
-        var attempt = new PaymentAttempt { TenantId = tenantId, PaymentIntentId = intent.Id,
-            Reference = "resume-checkout", AuthorizationUrl = "https://checkout.paystack.com/resumed", ApprovalMessage = "Check your payment.",
-            InitiatedAt = DateTime.UtcNow };
+        var intent = new PaymentIntent
+        {
+            TenantId = tenantId,
+            SubscriptionId = subscription.Id,
+            Purpose = PaymentIntentPurpose.MethodVerification,
+            IdempotencyKey = "resume-checkout"
+        };
+        var attempt = new PaymentAttempt
+        {
+            TenantId = tenantId,
+            PaymentIntentId = intent.Id,
+            Reference = "resume-checkout",
+            AuthorizationUrl = "https://checkout.paystack.com/resumed",
+            ApprovalMessage = "Check your payment.",
+            InitiatedAt = DateTime.UtcNow
+        };
         context.AddRange(new Tenant { Id = tenantId, Name = "Shop" }, plan, subscription, intent, attempt);
         await context.SaveChangesAsync();
         var handler = new GetPaymentIntentStatusQueryHandler(context);

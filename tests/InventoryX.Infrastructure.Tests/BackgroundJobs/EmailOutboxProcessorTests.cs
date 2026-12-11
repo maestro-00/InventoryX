@@ -114,7 +114,8 @@ public sealed class EmailOutboxProcessorTests : IDisposable
         var plan = new InventoryX.Domain.Models.Tenancy.PlanDefinition { Name = "Standard" };
         var subscription = new InventoryX.Domain.Models.Tenancy.Subscription
         {
-            TenantId = _tenantId, PlanDefinitionId = plan.Id,
+            TenantId = _tenantId,
+            PlanDefinitionId = plan.Id,
             Status = InventoryX.Domain.Models.Tenancy.SubscriptionStatus.PurgePending,
             PurgeAt = now.AddDays(2),
         };
@@ -140,11 +141,21 @@ public sealed class EmailOutboxProcessorTests : IDisposable
         var now = DateTime.UtcNow;
         await using var context = _db.CreateContext();
         var plan = new InventoryX.Domain.Models.Tenancy.PlanDefinition { Name = "Paid" };
-        var subscription = new InventoryX.Domain.Models.Tenancy.Subscription { TenantId = _tenantId,
-            PlanDefinitionId = plan.Id, Status = InventoryX.Domain.Models.Tenancy.SubscriptionStatus.PurgePending, PurgeAt = now.AddDays(8) };
+        var subscription = new InventoryX.Domain.Models.Tenancy.Subscription
+        {
+            TenantId = _tenantId,
+            PlanDefinitionId = plan.Id,
+            Status = InventoryX.Domain.Models.Tenancy.SubscriptionStatus.PurgePending,
+            PurgeAt = now.AddDays(8)
+        };
         var warningDeadline = staleDeadline ? now.AddDays(2) : subscription.PurgeAt!.Value;
-        context.AddRange(plan, subscription, new InventoryX.Domain.Models.User { Id = "warning-owner", TenantId = _tenantId,
-            IsOwner = true, Email = "owner@example.com" }, EmailOutbox.Html(_tenantId,
+        context.AddRange(plan, subscription, new InventoryX.Domain.Models.User
+        {
+            Id = "warning-owner",
+            TenantId = _tenantId,
+            IsOwner = true,
+            Email = "owner@example.com"
+        }, EmailOutbox.Html(_tenantId,
             $"billing:retention-warning:{subscription.Id:N}:{warningDeadline:O}", recipient, "Retention", "Export", now));
         await context.SaveChangesAsync();
         await Processor(context, new RecordingEmailSender()).ProcessBatchAsync("instance", now, CancellationToken.None);
@@ -160,11 +171,20 @@ public sealed class EmailOutboxProcessorTests : IDisposable
         var now = DateTime.UtcNow;
         await using var context = _db.CreateContext();
         var plan = new InventoryX.Domain.Models.Tenancy.PlanDefinition { Name = "Paid" };
-        var subscription = new InventoryX.Domain.Models.Tenancy.Subscription { TenantId = _tenantId,
-            PlanDefinitionId = plan.Id, Status = InventoryX.Domain.Models.Tenancy.SubscriptionStatus.PurgePending,
-            PurgeAt = now.AddDays(8) };
-        context.AddRange(plan, subscription, new InventoryX.Domain.Models.User { Id = "warning-recipient",
-            TenantId = _tenantId, IsOwner = true, Email = "owner@example.com" }, EmailOutbox.Html(_tenantId,
+        var subscription = new InventoryX.Domain.Models.Tenancy.Subscription
+        {
+            TenantId = _tenantId,
+            PlanDefinitionId = plan.Id,
+            Status = InventoryX.Domain.Models.Tenancy.SubscriptionStatus.PurgePending,
+            PurgeAt = now.AddDays(8)
+        };
+        context.AddRange(plan, subscription, new InventoryX.Domain.Models.User
+        {
+            Id = "warning-recipient",
+            TenantId = _tenantId,
+            IsOwner = true,
+            Email = "owner@example.com"
+        }, EmailOutbox.Html(_tenantId,
             $"billing:retention-warning:{subscription.Id:N}:{subscription.PurgeAt:O}",
             "owner@example.com", "Retention", "Export", now));
         await context.SaveChangesAsync();

@@ -20,14 +20,21 @@ public sealed class BatchTraceTests : IDisposable
         var batch = new Batch { ProductId = Guid.NewGuid(), SupplierId = supplier.Id, BatchNumber = "LOT-1" };
         var receipt = new GoodsReceipt
         {
-            PurchaseOrderId = Guid.NewGuid(), SupplierId = supplier.Id, LocationId = Guid.NewGuid(),
-            ReceiptNumber = "GR-1", ReceivedBy = "receiver",
+            PurchaseOrderId = Guid.NewGuid(),
+            SupplierId = supplier.Id,
+            LocationId = Guid.NewGuid(),
+            ReceiptNumber = "GR-1",
+            ReceivedBy = "receiver",
             Lines = [new GoodsReceiptLine { PurchaseOrderLineId = Guid.NewGuid(), ProductId = batch.ProductId, BatchId = batch.Id, QtyReceived = 10m }],
         };
         var sale = new Sale
         {
-            LocationId = receipt.LocationId, RegisterId = Guid.NewGuid(), ShiftId = Guid.NewGuid(), CashierId = "cashier",
-            ClientSaleId = Guid.NewGuid(), OccurredAt = DateTime.UtcNow,
+            LocationId = receipt.LocationId,
+            RegisterId = Guid.NewGuid(),
+            ShiftId = Guid.NewGuid(),
+            CashierId = "cashier",
+            ClientSaleId = Guid.NewGuid(),
+            OccurredAt = DateTime.UtcNow,
             Lines = [new SaleLine { ProductId = batch.ProductId, BatchId = batch.Id, ProductName = "Milk", Qty = 2m }],
         };
         context.AddRange(supplier, batch, receipt, sale);

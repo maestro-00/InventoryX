@@ -13,6 +13,7 @@ public sealed class StockCount : BaseModel
     public StockCountStatus Status { get; set; } = StockCountStatus.Open;
     public string? CountedBy { get; set; }
     public string? ApprovedBy { get; set; }
+    public string? ReviewerReason { get; set; }
     public DateTime OpenedAt { get; set; }
     public DateTime? SubmittedAt { get; set; }
     public DateTime? ApprovedAt { get; set; }

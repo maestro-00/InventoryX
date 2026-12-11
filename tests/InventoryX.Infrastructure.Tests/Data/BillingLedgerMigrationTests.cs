@@ -17,9 +17,16 @@ public sealed class BillingLedgerMigrationTests
         await connection.OpenAsync();
         await using var context = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(connection).Options);
         await context.Database.EnsureCreatedAsync();
-        var audit = new InventoryX.Domain.Models.Auditing.AuditLogEntry { TenantId = Guid.NewGuid(), Actor = "owner",
-            Action = "billing.payment-method.initialize", EntityType = "Subscription", EntityId = "current",
-            AfterJson = "AUTH_private 0241234567 private-key", OccurredAt = DateTime.UtcNow };
+        var audit = new InventoryX.Domain.Models.Auditing.AuditLogEntry
+        {
+            TenantId = Guid.NewGuid(),
+            Actor = "owner",
+            Action = "billing.payment-method.initialize",
+            EntityType = "Subscription",
+            EntityId = "current",
+            AfterJson = "AUTH_private 0241234567 private-key",
+            OccurredAt = DateTime.UtcNow
+        };
         context.Add(audit);
         await context.SaveChangesAsync();
         var migrations = context.GetService<IMigrationsAssembly>();
@@ -61,8 +68,13 @@ public sealed class BillingLedgerMigrationTests
         await connection.OpenAsync();
         await using var context = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(connection).Options);
         await context.Database.EnsureCreatedAsync();
-        var inbox = new PaystackEventInbox { Reference = "legacy-safe-ref", EventType = "charge.success",
-            PayloadHash = new string('A', 64), Payload = "AUTH_legacy 0551234567 owner-private@example.com" };
+        var inbox = new PaystackEventInbox
+        {
+            Reference = "legacy-safe-ref",
+            EventType = "charge.success",
+            PayloadHash = new string('A', 64),
+            Payload = "AUTH_legacy 0551234567 owner-private@example.com"
+        };
         context.Add(inbox);
         await context.SaveChangesAsync();
         var migrations = context.GetService<IMigrationsAssembly>();
@@ -133,8 +145,11 @@ public sealed class BillingLedgerMigrationTests
         var start = new DateTime(2026, 11, 1, 0, 0, 0, DateTimeKind.Utc);
         BillingPeriod NewPeriod() => new()
         {
-            TenantId = tenantId, SubscriptionId = subscriptionId, StartAt = start,
-            EndAt = start.AddMonths(1), Cycle = BillingCycle.Monthly,
+            TenantId = tenantId,
+            SubscriptionId = subscriptionId,
+            StartAt = start,
+            EndAt = start.AddMonths(1),
+            Cycle = BillingCycle.Monthly,
             PlanDefinitionId = Guid.NewGuid(),
         };
         context.Set<BillingPeriod>().Add(NewPeriod());

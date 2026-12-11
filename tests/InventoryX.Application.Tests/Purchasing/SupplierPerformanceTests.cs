@@ -20,13 +20,18 @@ public sealed class SupplierPerformanceTests : IDisposable
         var sentAt = DateTime.UtcNow.AddDays(-10);
         var order = new PurchaseOrder
         {
-            Supplier = supplier, SupplierId = supplier.Id, RequiredBy = DateTime.UtcNow.AddDays(-2),
+            Supplier = supplier,
+            SupplierId = supplier.Id,
+            RequiredBy = DateTime.UtcNow.AddDays(-2),
             Lines = [new PurchaseOrderLine { ProductId = product.Id, Description = "Sugar", OrderedQty = 10m, UnitCost = 8m }],
         };
         order.Submit(false, sentAt);
         var receipt = new GoodsReceipt
         {
-            PurchaseOrderId = order.Id, SupplierId = supplier.Id, LocationId = Guid.NewGuid(), ReceiptNumber = "GR-1",
+            PurchaseOrderId = order.Id,
+            SupplierId = supplier.Id,
+            LocationId = Guid.NewGuid(),
+            ReceiptNumber = "GR-1",
             ReceivedAt = DateTime.UtcNow.AddDays(-3),
             Lines = [new GoodsReceiptLine { PurchaseOrderLineId = order.Lines[0].Id, ProductId = product.Id, QtyReceived = 10m, UnitCost = 9m }],
         };

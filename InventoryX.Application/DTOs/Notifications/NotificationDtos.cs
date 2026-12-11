@@ -13,6 +13,11 @@ public sealed class NotificationDto
     public bool IsRead { get; set; }
     public DateTime LastRaisedAt { get; init; }
     public DateTime? ResolvedAt { get; init; }
+    public NotificationSeverity Severity { get; init; }
+    public NotificationTargetKind? TargetKind { get; init; }
+    public string? TargetId { get; set; }
+    public string? TargetPath { get; set; }
+    public string? FallbackMessage { get; set; }
 }
 
 public sealed class NotificationPreferenceDto

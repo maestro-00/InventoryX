@@ -45,7 +45,8 @@ public sealed class PurchaseOrderPdfServiceTests : IDisposable
         var supplier = new Supplier { Name = "Acme Supplies", Email = "orders@acme.test", Address = "Accra" };
         var order = new PurchaseOrder
         {
-            Supplier = supplier, SupplierId = supplier.Id,
+            Supplier = supplier,
+            SupplierId = supplier.Id,
             Lines = [new PurchaseOrderLine { ProductId = Guid.NewGuid(), Description = "Sugar", OrderedQty = 5m, UnitCost = 12m }],
         };
         order.Submit(false, DateTime.UtcNow);

@@ -20,8 +20,11 @@ public sealed class DigestProcessorTests : IDisposable
         await SeedUserAndPreference(context, NotificationType.DailyDigest);
         context.Notifications.Add(new Notification
         {
-            Type = NotificationType.LowStock, Channel = NotificationChannel.InApp,
-            ConsolidationKey = "low:1", Title = "Low stock", OccurrenceCount = 3,
+            Type = NotificationType.LowStock,
+            Channel = NotificationChannel.InApp,
+            ConsolidationKey = "low:1",
+            Title = "Low stock",
+            OccurrenceCount = 3,
             LastRaisedAt = now.Date.AddHours(-2),
         });
         await context.SaveChangesAsync();
@@ -46,8 +49,11 @@ public sealed class DigestProcessorTests : IDisposable
         await SeedUserAndPreference(context, NotificationType.WeeklyDigest);
         context.Notifications.Add(new Notification
         {
-            Type = NotificationType.PoOverdue, Channel = NotificationChannel.InApp,
-            ConsolidationKey = "po:1", Title = "PO overdue", LastRaisedAt = new DateTime(2026, 7, 30, 9, 0, 0, DateTimeKind.Utc),
+            Type = NotificationType.PoOverdue,
+            Channel = NotificationChannel.InApp,
+            ConsolidationKey = "po:1",
+            Title = "PO overdue",
+            LastRaisedAt = new DateTime(2026, 7, 30, 9, 0, 0, DateTimeKind.Utc),
         });
         await context.SaveChangesAsync();
         var processor = new DigestProcessor(context, _db.TenantContext, NullLogger<DigestProcessor>.Instance);
@@ -80,12 +86,19 @@ public sealed class DigestProcessorTests : IDisposable
     {
         context.Users.Add(new User
         {
-            Id = "user-1", UserName = "user@example.com", NormalizedUserName = "USER@EXAMPLE.COM",
-            Email = "user@example.com", NormalizedEmail = "USER@EXAMPLE.COM", TenantId = context.CurrentTenantId,
+            Id = "user-1",
+            UserName = "user@example.com",
+            NormalizedUserName = "USER@EXAMPLE.COM",
+            Email = "user@example.com",
+            NormalizedEmail = "USER@EXAMPLE.COM",
+            TenantId = context.CurrentTenantId,
         });
         context.NotificationPreferences.Add(new NotificationPreference
         {
-            UserId = "user-1", Type = type, Channel = NotificationChannel.Email, IsEnabled = enabled,
+            UserId = "user-1",
+            Type = type,
+            Channel = NotificationChannel.Email,
+            IsEnabled = enabled,
         });
         await context.SaveChangesAsync();
     }

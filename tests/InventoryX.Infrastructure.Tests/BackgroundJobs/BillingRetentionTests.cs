@@ -10,8 +10,12 @@ public sealed class BillingRetentionTests
     public void New_cancellation_cannot_reuse_a_previous_retention_warning_acceptance()
     {
         var now = DateTime.UtcNow;
-        var subscription = new Subscription { Status = SubscriptionStatus.Active, CurrentPeriodEnd = now.AddDays(20),
-            RetentionWarningAcceptedAt = now.AddDays(-100) };
+        var subscription = new Subscription
+        {
+            Status = SubscriptionStatus.Active,
+            CurrentPeriodEnd = now.AddDays(20),
+            RetentionWarningAcceptedAt = now.AddDays(-100)
+        };
         SubscriptionStateMachine.CancelAtPeriodEnd(subscription, now);
         subscription.RetentionWarningAcceptedAt.Should().BeNull();
     }

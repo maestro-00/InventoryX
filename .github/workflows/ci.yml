@@ -9,10 +9,24 @@ on:
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
-    
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: ux_ci
+          POSTGRES_PASSWORD: ux_ci_disposable
+          POSTGRES_DB: inventoryx_ux_ci
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U ux_ci -d inventoryx_ux_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
     strategy:
       matrix:
-        dotnet-version: ['8.0.x']
+        dotnet-version: ['10.0.x']
     
     steps:
     - uses: actions/checkout@v6
@@ -29,11 +43,21 @@ jobs:
       run: dotnet build InventoryX.sln --no-restore --configuration Release
     
     - name: Run tests
-      run: dotnet test InventoryX.sln --configuration Release --verbosity normal --collect:"XPlat Code Coverage"
+      env:
+        UX_OPERATION_IDENTITY_TEST_CONNECTION: Host=127.0.0.1;Port=${{ job.services.postgres.ports['5432'] }};Database=inventoryx_ux_ci;Username=ux_ci;Password=ux_ci_disposable
+      run: dotnet test InventoryX.sln --configuration Release --verbosity normal --collect:"XPlat Code Coverage" --logger trx --results-directory TestResults -m:1
+
+    - name: Retain test evidence
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: backend-test-results-${{ matrix.dotnet-version }}
+        path: TestResults/
+        if-no-files-found: warn
     
     - name: Upload coverage reports
       uses: codecov/codecov-action@v5
-      if: matrix.dotnet-version == '8.0.x'
+      if: matrix.dotnet-version == '10.0.x'
       with:
         files: '**/coverage.cobertura.xml'
         fail_ci_if_error: false
@@ -47,14 +71,13 @@ jobs:
     - name: Setup .NET
       uses: actions/setup-dotnet@v5
       with:
-        dotnet-version: '8.0.x'
+        dotnet-version: '10.0.x'
     
     - name: Restore dependencies
       run: dotnet restore InventoryX.sln
     
     - name: Format check
       run: dotnet format --verify-no-changes --verbosity diagnostic
-      continue-on-error: true
     
     - name: Build
       run: dotnet build InventoryX.sln --no-restore --configuration Release

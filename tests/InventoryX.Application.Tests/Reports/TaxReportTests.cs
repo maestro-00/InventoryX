@@ -13,6 +13,7 @@ public sealed class TaxReportTests : IDisposable
     [Fact]
     public async Task Ghana_tax_report_sums_snapshot_components_by_code_and_rate_within_period()
     {
+        _db.TenantContext.LocationScope = "*";
         await using var context = _db.CreateContext();
         var from = new DateTime(2026, 8, 1, 0, 0, 0, DateTimeKind.Utc);
         context.Sales.AddRange(
@@ -21,7 +22,7 @@ public sealed class TaxReportTests : IDisposable
             SaleWithTax(from.AddDays(-1), """[{"code":"VAT","name":"VAT","rate":0.15,"amount":999}]"""));
         await context.SaveChangesAsync();
 
-        var result = await new GetTaxReportQueryHandler(context).Handle(
+        var result = await new GetTaxReportQueryHandler(context, _db.TenantContext).Handle(
             new GetTaxReportQuery(from, from.AddDays(2)), CancellationToken.None);
 
         result.Components.Single(item => item.Code == "NHIL" && item.Rate == 0.025m).Amount.Should().Be(3.75m);
@@ -31,8 +32,13 @@ public sealed class TaxReportTests : IDisposable
 
     private static Sale SaleWithTax(DateTime occurredAt, string components) => new()
     {
-        LocationId = Guid.NewGuid(), RegisterId = Guid.NewGuid(), ShiftId = Guid.NewGuid(), CashierId = "cashier",
-        ClientSaleId = Guid.NewGuid(), OccurredAt = occurredAt, Status = SaleStatus.Completed,
+        LocationId = Guid.NewGuid(),
+        RegisterId = Guid.NewGuid(),
+        ShiftId = Guid.NewGuid(),
+        CashierId = "cashier",
+        ClientSaleId = Guid.NewGuid(),
+        OccurredAt = occurredAt,
+        Status = SaleStatus.Completed,
         Lines = [new SaleLine { ProductId = Guid.NewGuid(), ProductName = "Item", Qty = 1m, TaxComponents = components }],
     };
 

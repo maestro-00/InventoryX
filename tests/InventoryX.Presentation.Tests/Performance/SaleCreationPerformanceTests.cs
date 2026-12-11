@@ -62,7 +62,9 @@ public sealed class SaleCreationPerformanceTests
 
     private static CreateSaleCommand Command(Guid productId, Guid registerId, Guid shiftId) => new()
     {
-        ClientSaleId = Guid.NewGuid(), RegisterId = registerId, ShiftId = shiftId,
+        ClientSaleId = Guid.NewGuid(),
+        RegisterId = registerId,
+        ShiftId = shiftId,
         Lines = [new CreateSaleLineDto { ProductId = productId, Qty = 1m }],
         Payments = [new CreateSalePaymentDto { Tender = "Cash", Amount = 10m }],
     };

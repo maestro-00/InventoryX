@@ -18,12 +18,21 @@ namespace InventoryX.Presentation.Tests.Scenarios;
 /// </summary>
 public sealed class TestAppFactory : WebApplicationFactory<Program>
 {
-    private readonly SqliteConnection _connection;
+    private readonly SqliteConnection? _connection;
+    private readonly string? _providerConnectionString;
+    private readonly string? _sharedSqliteConnectionString;
 
-    public TestAppFactory()
+    public TestAppFactory(string? providerConnectionString = null, bool useSharedSqliteConnections = false)
     {
-        _connection = new SqliteConnection("DataSource=:memory:");
-        _connection.Open();
+        _providerConnectionString = providerConnectionString;
+        if (providerConnectionString is null)
+        {
+            _sharedSqliteConnectionString = useSharedSqliteConnections
+                ? $"Data Source=ux-{Guid.NewGuid():N};Mode=Memory;Cache=Shared"
+                : null;
+            _connection = new SqliteConnection(_sharedSqliteConnectionString ?? "DataSource=:memory:");
+            _connection.Open();
+        }
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -43,7 +52,9 @@ public sealed class TestAppFactory : WebApplicationFactory<Program>
             services.RemoveAll<AppDbContext>();
             services.AddDbContext<AppDbContext>((sp, options) =>
             {
-                options.UseSqlite(_connection);
+                if (_providerConnectionString is not null) options.UseNpgsql(_providerConnectionString);
+                else if (_sharedSqliteConnectionString is not null) options.UseSqlite(_sharedSqliteConnectionString);
+                else options.UseSqlite(_connection!);
                 options.AddInterceptors(sp.GetRequiredService<TenantSaveChangesInterceptor>());
             });
         });
@@ -54,13 +65,14 @@ public sealed class TestAppFactory : WebApplicationFactory<Program>
     {
         using var scope = Services.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        await context.Database.EnsureCreatedAsync();
+        if (_providerConnectionString is not null) await context.Database.MigrateAsync();
+        else await context.Database.EnsureCreatedAsync();
         await DataSeeder.SeedAsync(context);
     }
 
     protected override void Dispose(bool disposing)
     {
         base.Dispose(disposing);
-        _connection.Dispose();
+        _connection?.Dispose();
     }
 }

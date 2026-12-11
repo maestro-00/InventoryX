@@ -1,7 +1,7 @@
-using InventoryX.Infrastructure;
-using InventoryX.Presentation.Configuration;
 using InventoryX.Application;
 using InventoryX.Application.Options;
+using InventoryX.Infrastructure;
+using InventoryX.Presentation.Configuration;
 using InventoryX.Presentation.Health;
 using Serilog;
 using Serilog.Formatting.Compact;
@@ -47,7 +47,7 @@ try
         .AddNpgSql(builder.Configuration.GetConnectionString("DefaultConnection")!)
         .AddCheck<DatabaseStartupHealthCheck>("database_startup");
 
-    builder.Services.AddInfrastructure(builder.Configuration).AddApplication(builder.Configuration).AddPresentation(builder.Configuration);
+    builder.Services.AddInfrastructure(builder.Configuration, builder.Environment).AddApplication(builder.Configuration).AddPresentation(builder.Configuration);
 
     var app = builder.Build();
 

@@ -1,6 +1,8 @@
 using InventoryX.Application.Commands.Requests.Purchasing;
 using InventoryX.Application.Queries.Requests.Purchasing;
+using InventoryX.Application.Services.IServices;
 using InventoryX.Domain.Models.Purchasing;
+using InventoryX.Domain.Models.Tenancy;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -10,7 +12,7 @@ namespace InventoryX.Presentation.Controllers.v1;
 [Route("api/v1/purchase-orders")]
 [Authorize]
 [Tags("PurchaseOrders")]
-public sealed class PurchaseOrdersController(ISender sender) : ApiControllerBase
+public sealed class PurchaseOrdersController(ISender sender, IPosAccess purchasingAccess) : ApiControllerBase
 {
     public sealed record CreatePurchaseOrderRequest(
         Guid SupplierId,
@@ -22,14 +24,42 @@ public sealed class PurchaseOrdersController(ISender sender) : ApiControllerBase
         List<PurchaseOrderLineInput> Lines);
 
     public sealed record UpdatePurchaseOrderRequest(
+        Guid SupplierId,
         Guid DeliverToLocationId,
         DateTime? RequiredBy,
         string? Notes,
         List<PurchaseOrderLineInput> Lines);
 
     [HttpGet]
-    public Task<Application.DTOs.Common.PagedResult<PurchaseOrderDto>> List(PurchaseOrderStatus? status, Guid? supplierId, bool overdue = false, int page = 1, int pageSize = 50, CancellationToken cancellationToken = default) =>
-        sender.Send(new GetPurchaseOrdersQuery(status, supplierId, overdue, page, pageSize), cancellationToken);
+    public async Task<Application.DTOs.Common.PagedResult<PurchaseOrderDto>> List(PurchaseOrderStatus? status, Guid? supplierId, bool overdue = false, int page = 1, int pageSize = 50, CancellationToken cancellationToken = default)
+    {
+        await purchasingAccess.RequireAsync(Permission.ManagePurchasing, cancellationToken);
+        await purchasingAccess.RequireAsync(Permission.ViewProfit, cancellationToken);
+        return await sender.Send(new GetPurchaseOrdersQuery(status, supplierId, overdue, page, pageSize), cancellationToken);
+    }
+
+    [HttpGet("{id:guid}")]
+    [Authorize(Roles = "Owner,Administrator,Manager")]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<Application.DTOs.Purchasing.PurchaseOrderDetailDto>> Detail(Guid id, CancellationToken cancellationToken)
+    {
+        await purchasingAccess.RequireAsync(Permission.ManagePurchasing, cancellationToken);
+        await purchasingAccess.RequireAsync(Permission.ViewProfit, cancellationToken);
+        var result = await sender.Send(new GetPurchaseOrderDetailQuery(id), cancellationToken);
+        Response.Headers.ETag = $"W/\"{result.Version}\"";
+        return Ok(result);
+    }
+
+    [HttpGet("{id:guid}/receipts")]
+    [Authorize(Roles = "Owner,Administrator,Manager")]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<Application.DTOs.Common.PagedResult<Application.DTOs.Purchasing.PurchasingRecordReferenceDto>> Receipts(
+        Guid id, int page = 1, int pageSize = 50, CancellationToken cancellationToken = default)
+    {
+        await purchasingAccess.RequireAsync(Permission.ManagePurchasing, cancellationToken);
+        return await sender.Send(new GetPurchaseOrderReceiptsQuery { PurchaseOrderId = id, Page = page, PageSize = pageSize }, cancellationToken);
+    }
 
     [HttpPost]
     [ProducesResponseType(typeof(PurchaseOrderDto), StatusCodes.Status201Created)]
@@ -58,6 +88,7 @@ public sealed class PurchaseOrdersController(ISender sender) : ApiControllerBase
         var result = await sender.Send(new UpdatePurchaseOrderCommand
         {
             Id = id,
+            SupplierId = request.SupplierId,
             DeliverToLocationId = request.DeliverToLocationId,
             RequiredBy = request.RequiredBy,
             Notes = request.Notes,

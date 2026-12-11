@@ -16,6 +16,10 @@ namespace InventoryX.Application.Services.IServices
             string? message = null,
             string? userId = null,
             NotificationChannel channel = NotificationChannel.InApp,
+            NotificationSeverity severity = NotificationSeverity.Information,
+            NotificationTargetKind? targetKind = null,
+            string? targetId = null,
+            Guid? targetLocationId = null,
             CancellationToken cancellationToken = default);
 
         /// <summary>Marks all unresolved notifications with the key as resolved.</summary>

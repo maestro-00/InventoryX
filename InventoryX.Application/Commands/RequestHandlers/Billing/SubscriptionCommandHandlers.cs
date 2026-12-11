@@ -130,17 +130,27 @@ public sealed class ScheduleSubscriptionChangeCommandHandler(IAppDbContext conte
         var claimKey = $"billing-quote:{quote.Id:N}";
         if (await context.BillingIdempotencyRecords.AnyAsync(r => r.Key == claimKey, cancellationToken))
             throw new ConflictException("This quote has already been confirmed. Refresh billing to see the scheduled change.");
-        context.BillingIdempotencyRecords.Add(new BillingIdempotencyRecord { TenantId = subscription.TenantId,
-            Key = claimKey, RequestHash = quote.PriceVersion[3..], ResponseJson = "{}", CompletedAt = DateTime.UtcNow });
+        context.BillingIdempotencyRecords.Add(new BillingIdempotencyRecord
+        {
+            TenantId = subscription.TenantId,
+            Key = claimKey,
+            RequestHash = quote.PriceVersion[3..],
+            ResponseJson = "{}",
+            CompletedAt = DateTime.UtcNow
+        });
         var pending = await context.ScheduledSubscriptionChanges.SingleOrDefaultAsync(c => c.SubscriptionId == subscription.Id && c.Status == ScheduledChangeStatus.Scheduled, cancellationToken);
         pending?.Reverse();
         context.ScheduledSubscriptionChanges.Add(new ScheduledSubscriptionChange
         {
-            TenantId = subscription.TenantId, SubscriptionId = subscription.Id,
+            TenantId = subscription.TenantId,
+            SubscriptionId = subscription.Id,
             Kind = quote.Purpose == PaymentIntentPurpose.Downgrade ? ScheduledChangeKind.Downgrade : ScheduledChangeKind.CycleSwitch,
-            TargetPlanDefinitionId = quote.TargetPlanDefinitionId, TargetCycle = quote.TargetCycle,
-            QuotedNextPeriodAmount = quote.NextRenewalTotal, EffectiveAt = subscription.CurrentPeriodEnd,
-            ExceededLimitsJson = quote.ExceededLimits, AcknowledgedAt = quote.RequiresAcknowledgement ? DateTime.UtcNow : null,
+            TargetPlanDefinitionId = quote.TargetPlanDefinitionId,
+            TargetCycle = quote.TargetCycle,
+            QuotedNextPeriodAmount = quote.NextRenewalTotal,
+            EffectiveAt = subscription.CurrentPeriodEnd,
+            ExceededLimitsJson = quote.ExceededLimits,
+            AcknowledgedAt = quote.RequiresAcknowledgement ? DateTime.UtcNow : null,
         });
         if (quote.Purpose == PaymentIntentPurpose.Downgrade) subscription.PendingPlanDefinitionId = quote.TargetPlanDefinitionId;
         try { await context.SaveChangesAsync(cancellationToken); }

@@ -1,5 +1,5 @@
-using InventoryX.Application.Queries.Requests.Sync;
 using InventoryX.Application.Commands.Requests.Sync;
+using InventoryX.Application.Queries.Requests.Sync;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;

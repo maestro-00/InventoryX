@@ -32,14 +32,95 @@ public sealed class GetNotificationsQueryHandler(IAppDbContext context, ITenantC
             .Skip(request.Skip).Take(request.PageSize).ToListAsync(cancellationToken);
         var pageIds = notifications.Select(item => item.Id).ToList();
         var pageReadIds = (await readIds.Where(item => pageIds.Contains(item)).ToListAsync(cancellationToken)).ToHashSet();
-        var items = notifications.Select(item =>
+        var items = new List<NotificationDto>(notifications.Count);
+        foreach (var item in notifications)
         {
             var dto = mapper.Map<NotificationDto>(item);
             dto.IsRead = item.IsRead || pageReadIds.Contains(item.Id);
-            return dto;
-        }).ToList();
+            (dto.TargetPath, dto.FallbackMessage) = await ResolveTargetAsync(item, tenantContext, context, cancellationToken);
+            if (dto.FallbackMessage is not null) dto.TargetId = null;
+            items.Add(dto);
+        }
         return PagedResult<NotificationDto>.Create(items, request.Page, request.PageSize, total);
     }
+
+    private static async Task<(string? Path, string? Fallback)> ResolveTargetAsync(
+        Notification item, ITenantContext tenantContext, IAppDbContext context, CancellationToken cancellationToken)
+    {
+        if (item.TargetKind is null || string.IsNullOrWhiteSpace(item.TargetId))
+            return (null, "No contextual action is available for this older alert.");
+        var targetKind = item.TargetKind.Value;
+        var id = item.TargetId;
+        var existsAndScoped = targetKind switch
+        {
+            NotificationTargetKind.Product when Guid.TryParse(id, out var productId) =>
+                await context.Products.AsNoTracking().AnyAsync(product => product.Id == productId, cancellationToken)
+                && await LocationIsAllowed(item.TargetLocationId, tenantContext, context, cancellationToken),
+            NotificationTargetKind.Location when Guid.TryParse(id, out var locationId) =>
+                await LocationIsAllowed(locationId, tenantContext, context, cancellationToken),
+            NotificationTargetKind.Batch when Guid.TryParse(id, out var batchId) =>
+                await context.Batches.AsNoTracking().AnyAsync(batch => batch.Id == batchId, cancellationToken)
+                && await LocationIsAllowed(item.TargetLocationId, tenantContext, context, cancellationToken),
+            NotificationTargetKind.Sale when Guid.TryParse(id, out var saleId) =>
+                await SaleIsAllowed(saleId, tenantContext, context, cancellationToken),
+            NotificationTargetKind.Shift when Guid.TryParse(id, out var shiftId) =>
+                await ShiftIsAllowed(shiftId, tenantContext, context, cancellationToken),
+            NotificationTargetKind.Billing => string.Equals(tenantContext.Role, "Owner", StringComparison.OrdinalIgnoreCase),
+            _ => false,
+        };
+        if (!existsAndScoped)
+            return (FallbackPath(targetKind), "This alert's original item is unavailable or outside your current access. Review the current records in this area.");
+        var path = targetKind switch
+        {
+            NotificationTargetKind.Product => "/inventory/alerts",
+            NotificationTargetKind.Location => "/locations",
+            NotificationTargetKind.Batch => "/inventory/batches",
+            NotificationTargetKind.Sale => $"/sales/{id}",
+            NotificationTargetKind.Shift => "/registers",
+            NotificationTargetKind.Billing => "/settings/billing",
+            _ => null,
+        };
+        return (path, null);
+    }
+
+    private static string FallbackPath(NotificationTargetKind kind) => kind switch
+    {
+        NotificationTargetKind.Product or NotificationTargetKind.Batch => "/inventory/alerts",
+        NotificationTargetKind.Location => "/locations",
+        NotificationTargetKind.Sale => "/sales",
+        NotificationTargetKind.Shift => "/registers",
+        NotificationTargetKind.Billing => "/notifications",
+        _ => "/notifications",
+    };
+
+    private static async Task<bool> LocationIsAllowed(Guid? locationId, ITenantContext tenantContext,
+        IAppDbContext context, CancellationToken cancellationToken)
+    {
+        if (locationId is not Guid id) return false;
+        if (!LocationIsAllowed(id, tenantContext)) return false;
+        return await context.Locations.AsNoTracking().AnyAsync(location => location.Id == id && location.IsActive && !location.IsDeleted, cancellationToken);
+    }
+
+    private static async Task<bool> SaleIsAllowed(Guid saleId, ITenantContext tenantContext,
+        IAppDbContext context, CancellationToken cancellationToken)
+    {
+        var locationId = await context.Sales.AsNoTracking().Where(sale => sale.Id == saleId)
+            .Select(sale => (Guid?)sale.LocationId).SingleOrDefaultAsync(cancellationToken);
+        return await LocationIsAllowed(locationId, tenantContext, context, cancellationToken);
+    }
+
+    private static async Task<bool> ShiftIsAllowed(Guid shiftId, ITenantContext tenantContext,
+        IAppDbContext context, CancellationToken cancellationToken)
+    {
+        var locationId = await context.Shifts.AsNoTracking().Where(shift => shift.Id == shiftId)
+            .Select(shift => (Guid?)shift.Register!.LocationId).SingleOrDefaultAsync(cancellationToken);
+        return await LocationIsAllowed(locationId, tenantContext, context, cancellationToken);
+    }
+
+    private static bool LocationIsAllowed(Guid locationId, ITenantContext tenantContext) =>
+        tenantContext.LocationScope == "*" || (tenantContext.LocationScope ?? "")
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Contains(locationId.ToString(), StringComparer.OrdinalIgnoreCase);
 }
 
 public sealed class GetNotificationPreferencesQueryHandler(IAppDbContext context, ITenantContext tenantContext, IMapper mapper)
@@ -67,7 +148,9 @@ internal static class NotificationPreferenceMatrix
                     ? mapper.Map<NotificationPreferenceDto>(preference)
                     : new NotificationPreferenceDto
                     {
-                        Type = type, Channel = channel, IsEnabled = channel == NotificationChannel.InApp,
+                        Type = type,
+                        Channel = channel,
+                        IsEnabled = channel == NotificationChannel.InApp,
                     }).ToList();
     }
 }

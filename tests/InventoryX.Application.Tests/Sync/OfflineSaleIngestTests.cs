@@ -1,7 +1,7 @@
 using FluentAssertions;
 using InventoryX.Application.Commands.RequestHandlers.Selling;
-using InventoryX.Application.Commands.Requests.Selling;
 using InventoryX.Application.Commands.RequestHandlers.Sync;
+using InventoryX.Application.Commands.Requests.Selling;
 using InventoryX.Application.Commands.Requests.Sync;
 using InventoryX.Application.Services;
 using InventoryX.Application.Services.IServices;
@@ -37,8 +37,11 @@ public sealed class OfflineSaleIngestTests : IDisposable
         var clientSaleId = Guid.NewGuid();
         var command = new CreateSaleCommand
         {
-            ClientSaleId = clientSaleId, RegisterId = register.Id, ShiftId = shift.Id,
-            OfflineOrigin = true, OccurredAt = DateTime.UtcNow.AddMinutes(-5),
+            ClientSaleId = clientSaleId,
+            RegisterId = register.Id,
+            ShiftId = shift.Id,
+            OfflineOrigin = true,
+            OccurredAt = DateTime.UtcNow.AddMinutes(-5),
             Lines = [new CreateSaleLineDto { ProductId = product.Id, Qty = 2m }],
             Payments = [new CreateSalePaymentDto { Tender = "Cash", Amount = 20m }],
         };

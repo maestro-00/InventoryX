@@ -25,10 +25,12 @@ public static class DependencyInjection
         services.AddTransient(typeof(IPipelineBehavior<,>), typeof(ValidationBehavior<,>));
         services.AddTransient(typeof(IPipelineBehavior<,>), typeof(PlanEnforcementBehavior<,>));
         services.AddTransient(typeof(IPipelineBehavior<,>), typeof(BillingIdempotencyBehavior<,>));
+        services.AddTransient(typeof(IPipelineBehavior<,>), typeof(OperationIdentityBehavior<,>));
         services.AddTransient(typeof(IPipelineBehavior<,>), typeof(AuditBehavior<,>));
 
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<IPosAccess, PosAccess>();
+        services.AddScoped<IAfterSaleReviewService, AfterSaleReviewService>();
         services.AddScoped<ITaxCalculator, TaxCalculator>();
         services.Configure<AuthMessageSenderOptions>(configuration);
         services.Configure<AuthOptions>(configuration.GetSection("Frontend"));

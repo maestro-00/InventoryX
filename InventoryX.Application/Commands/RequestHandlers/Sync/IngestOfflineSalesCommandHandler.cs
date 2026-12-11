@@ -15,16 +15,16 @@ using Microsoft.EntityFrameworkCore;
 
 namespace InventoryX.Application.Commands.RequestHandlers.Sync;
 
-    public sealed class IngestOfflineSalesCommandHandler(
-        IAppDbContext context,
-        IStockLedger stockLedger,
-        ITaxCalculator taxCalculator,
-        ITenantContext tenantContext,
-        IPlanEnforcer planEnforcer,
-        IPosAccess posAccess,
-        IReceiptBuilder? receiptBuilder = null,
-    INotificationService? notificationService = null,
-    IHttpContextAccessor? httpContextAccessor = null) : IRequestHandler<IngestOfflineSalesCommand, List<OfflineSaleIngestResult>>
+public sealed class IngestOfflineSalesCommandHandler(
+    IAppDbContext context,
+    IStockLedger stockLedger,
+    ITaxCalculator taxCalculator,
+    ITenantContext tenantContext,
+    IPlanEnforcer planEnforcer,
+    IPosAccess posAccess,
+    IReceiptBuilder? receiptBuilder = null,
+INotificationService? notificationService = null,
+IHttpContextAccessor? httpContextAccessor = null) : IRequestHandler<IngestOfflineSalesCommand, List<OfflineSaleIngestResult>>
 {
     private static readonly JsonSerializerOptions SerializerOptions = new(JsonSerializerDefaults.Web);
 
@@ -67,6 +67,9 @@ namespace InventoryX.Application.Commands.RequestHandlers.Sync;
                         ResolveSyncConflictCommandHandler.Key(sale.Id),
                         "Offline stock conflict",
                         $"Sale {sale.Id} caused or encountered contested stock and requires review.",
+                        severity: NotificationSeverity.Critical,
+                        targetKind: NotificationTargetKind.Sale,
+                        targetId: sale.Id.ToString(),
                         cancellationToken: cancellationToken);
             }
             catch (Exception exception) when (exception is FluentValidation.ValidationException

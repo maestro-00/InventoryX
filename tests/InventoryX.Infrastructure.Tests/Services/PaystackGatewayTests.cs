@@ -2,14 +2,14 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using FluentAssertions;
+using InventoryX.Application.Exceptions;
 using InventoryX.Application.Options;
 using InventoryX.Application.Services.IServices;
+using InventoryX.Infrastructure;
 using InventoryX.Infrastructure.Services;
-using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using InventoryX.Infrastructure;
-using InventoryX.Application.Exceptions;
+using Microsoft.Extensions.Options;
 
 namespace InventoryX.Infrastructure.Tests.Services;
 
@@ -22,8 +22,11 @@ public sealed class PaystackGatewayTests
         var handler = new StubHandler(request =>
         {
             if (request.Method == HttpMethod.Post) posts++;
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(
-                """{"status":true,"data":{"reference":"release-ref","authorization_url":"https://checkout","access_code":"unused","status":"success","amount":100,"currency":"GHS"}}""") });
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                """{"status":true,"data":{"reference":"release-ref","authorization_url":"https://checkout","access_code":"unused","status":"success","amount":100,"currency":"GHS"}}""")
+            });
         });
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         { ["Billing:EnableCollection"] = "false", ["Paystack:SecretKey"] = "sk_test_unused" }).Build();
@@ -114,9 +117,20 @@ public sealed class PaystackGatewayTests
                 status = true,
                 data = new
                 {
-                    reference = "verify-1", status = "success", amount = 1234, currency = "GHS",
-                    authorization = new { channel, reusable, authorization_code = "AUTH-1",
-                        brand = "Visa", last4 = "4242", exp_month = "12", exp_year = "2028" },
+                    reference = "verify-1",
+                    status = "success",
+                    amount = 1234,
+                    currency = "GHS",
+                    authorization = new
+                    {
+                        channel,
+                        reusable,
+                        authorization_code = "AUTH-1",
+                        brand = "Visa",
+                        last4 = "4242",
+                        exp_month = "12",
+                        exp_year = "2028"
+                    },
                 },
             })),
         }));

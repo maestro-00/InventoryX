@@ -97,6 +97,7 @@ namespace InventoryX.Infrastructure.Services
                 }
 
                 level.QtyOnHand = newQty;
+                level.RowVersion = Guid.NewGuid().ToByteArray();
 
                 context.StockMovements.Add(new StockMovement
                 {

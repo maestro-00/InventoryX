@@ -1,8 +1,8 @@
 using FluentAssertions;
 using InventoryX.Application.Commands.RequestHandlers.Billing;
 using InventoryX.Application.Commands.Requests.Billing;
-using InventoryX.Common.Tests;
 using InventoryX.Application.Services.IServices;
+using InventoryX.Common.Tests;
 using InventoryX.Domain.Models.Catalog;
 using InventoryX.Domain.Models.Tenancy;
 using InventoryX.Infrastructure.Services;
@@ -22,12 +22,21 @@ public sealed class SubscriptionCommandTests : IDisposable
     {
         await using var context = _db.CreateContext();
         var free = new PlanDefinition { Name = "Free", Tier = PlanTier.Free };
-        var paid = new PlanDefinition { Name = "Standard", Tier = PlanTier.Standard,
-            MonthlyPrice = 199m, AnnualPrice = 1990m };
+        var paid = new PlanDefinition
+        {
+            Name = "Standard",
+            Tier = PlanTier.Standard,
+            MonthlyPrice = 199m,
+            AnnualPrice = 1990m
+        };
         context.Tenants.Add(new Tenant { Id = _tenantId, Name = "Quote shop", BillingEmail = "owner@example.com" });
         context.PlanDefinitions.AddRange(free, paid);
-        context.Subscriptions.Add(new Subscription { TenantId = _tenantId, PlanDefinitionId = free.Id,
-            Status = SubscriptionStatus.Active });
+        context.Subscriptions.Add(new Subscription
+        {
+            TenantId = _tenantId,
+            PlanDefinitionId = free.Id,
+            Status = SubscriptionStatus.Active
+        });
         await context.SaveChangesAsync();
         _db.TenantContext.Role = "Owner";
 
@@ -52,8 +61,12 @@ public sealed class SubscriptionCommandTests : IDisposable
     public async Task Quote_requires_owner_and_a_published_self_service_plan()
     {
         await using var context = _db.CreateContext();
-        var enterprise = new PlanDefinition { Name = "Enterprise", Tier = PlanTier.Enterprise,
-            MonthlyPrice = 1299m };
+        var enterprise = new PlanDefinition
+        {
+            Name = "Enterprise",
+            Tier = PlanTier.Enterprise,
+            MonthlyPrice = 1299m
+        };
         context.Tenants.Add(new Tenant { Id = _tenantId, Name = "Quote shop" });
         context.PlanDefinitions.Add(enterprise);
         context.Subscriptions.Add(new Subscription { TenantId = _tenantId, PlanDefinitionId = enterprise.Id });
@@ -303,16 +316,34 @@ public sealed class SubscriptionCommandTests : IDisposable
         subscription.BillingAnchor = now.AddMonths(-missedMonths).AddDays(-10);
         subscription.CurrentPeriodStart = subscription.BillingAnchor.AddMonths(-1);
         subscription.CurrentPeriodEnd = subscription.BillingAnchor;
-        var unpaid = new BillingPeriod { TenantId = _tenantId, SubscriptionId = subscription.Id,
-            StartAt = subscription.BillingAnchor, EndAt = subscription.BillingAnchor.AddMonths(1),
-            PlanDefinitionId = paid.Id, BaseAmount = 199m, TotalAmount = 199m };
+        var unpaid = new BillingPeriod
+        {
+            TenantId = _tenantId,
+            SubscriptionId = subscription.Id,
+            StartAt = subscription.BillingAnchor,
+            EndAt = subscription.BillingAnchor.AddMonths(1),
+            PlanDefinitionId = paid.Id,
+            BaseAmount = 199m,
+            TotalAmount = 199m
+        };
         unpaid.MarkPastDue();
-        var oldIntent = new PaymentIntent { TenantId = _tenantId, SubscriptionId = subscription.Id,
-            BillingPeriodId = unpaid.Id, Purpose = PaymentIntentPurpose.Renewal, TotalAmount = 199m,
-            IdempotencyKey = "old-renewal" };
+        var oldIntent = new PaymentIntent
+        {
+            TenantId = _tenantId,
+            SubscriptionId = subscription.Id,
+            BillingPeriodId = unpaid.Id,
+            Purpose = PaymentIntentPurpose.Renewal,
+            TotalAmount = 199m,
+            IdempotencyKey = "old-renewal"
+        };
         oldIntent.MarkFailed();
-        var oldAttempt = new PaymentAttempt { TenantId = _tenantId, PaymentIntentId = oldIntent.Id,
-            Reference = "old-period-reference", Amount = 199m };
+        var oldAttempt = new PaymentAttempt
+        {
+            TenantId = _tenantId,
+            PaymentIntentId = oldIntent.Id,
+            Reference = "old-period-reference",
+            Amount = 199m
+        };
         context.AddRange(unpaid, oldIntent, oldAttempt);
         await context.SaveChangesAsync();
         var result = await new StartRecoveryCommandHandler(context, NewPaymentHandler(context)).Handle(
@@ -338,7 +369,7 @@ public sealed class SubscriptionCommandTests : IDisposable
     private CreatePaymentIntentCommandHandler NewPaymentHandler(InventoryX.Infrastructure.Data.AppDbContext context, FakePaymentGateway? gateway = null) =>
         new(context, _db.TenantContext, gateway ?? new FakePaymentGateway(),
             Microsoft.Extensions.Options.Options.Create(new InventoryX.Application.Options.PaystackOptions
-                { CallbackUrl = "https://billing.example/settings/billing" }), new FakeProtector());
+            { CallbackUrl = "https://billing.example/settings/billing" }), new FakeProtector());
 
     [Fact]
     public async Task Direct_upgrade_without_quote_cannot_charge_or_activate()
@@ -389,8 +420,13 @@ public sealed class SubscriptionCommandTests : IDisposable
         subscription.Plan = paid;
         subscription.CurrentPeriodStart = DateTime.UtcNow.AddDays(-7.123);
         subscription.CurrentPeriodEnd = DateTime.UtcNow.AddDays(19.72);
-        var method = new PaymentMethod { TenantId = _tenantId, Kind = PaymentMethodKind.Card,
-            Provider = "paystack", EncryptedAuthorizationCode = "v1:AUTH-verified" };
+        var method = new PaymentMethod
+        {
+            TenantId = _tenantId,
+            Kind = PaymentMethodKind.Card,
+            Provider = "paystack",
+            EncryptedAuthorizationCode = "v1:AUTH-verified"
+        };
         method.Activate(DateTime.UtcNow);
         subscription.CurrentPaymentMethodId = method.Id;
         context.AddRange(target, method);
@@ -475,8 +511,13 @@ public sealed class SubscriptionCommandTests : IDisposable
         subscription.Plan = paid;
         subscription.CurrentPeriodStart = DateTime.UtcNow.AddDays(-10);
         subscription.CurrentPeriodEnd = DateTime.UtcNow.AddDays(20);
-        context.UsageCounters.Add(new UsageCounter { TenantId = _tenantId, Metric = UsageMetric.SalesThisMonth,
-            PeriodKey = DateTime.UtcNow.ToString("yyyy-MM"), Count = 2 });
+        context.UsageCounters.Add(new UsageCounter
+        {
+            TenantId = _tenantId,
+            Metric = UsageMetric.SalesThisMonth,
+            PeriodKey = DateTime.UtcNow.ToString("yyyy-MM"),
+            Count = 2
+        });
         await context.SaveChangesAsync();
         var quote = await new QuoteBillingCommandHandler(context, _db.TenantContext).Handle(
             new QuoteBillingCommand(free.Id, BillingCycle.Monthly, PaymentIntentPurpose.Downgrade), CancellationToken.None);
@@ -520,8 +561,13 @@ public sealed class SubscriptionCommandTests : IDisposable
         subscription.Status = SubscriptionStatus.ReadOnly;
         subscription.BillingAnchor = DateTime.UtcNow.AddDays(-10);
         subscription.CurrentPeriodEnd = subscription.BillingAnchor;
-        var method = new PaymentMethod { TenantId = _tenantId, Kind = PaymentMethodKind.Card,
-            EncryptedAuthorizationCode = "v1:AUTH_saved", MaskedIdentifier = "**** 4242" };
+        var method = new PaymentMethod
+        {
+            TenantId = _tenantId,
+            Kind = PaymentMethodKind.Card,
+            EncryptedAuthorizationCode = "v1:AUTH_saved",
+            MaskedIdentifier = "**** 4242"
+        };
         method.Activate(DateTime.UtcNow.AddMonths(-1));
         context.PaymentMethods.Add(method); subscription.CurrentPaymentMethodId = method.Id;
         await context.SaveChangesAsync();
@@ -592,10 +638,19 @@ public sealed class SubscriptionCommandTests : IDisposable
     {
         _db.TenantContext.Role = "Owner";
         var free = new PlanDefinition { Name = "Free", Tier = PlanTier.Free };
-        var paid = new PlanDefinition { Name = "Standard", Tier = PlanTier.Standard,
-            MonthlyPrice = 199m, AnnualPrice = 1990m };
-        var subscription = new Subscription { TenantId = _tenantId, PlanDefinitionId = free.Id,
-            Status = SubscriptionStatus.Active };
+        var paid = new PlanDefinition
+        {
+            Name = "Standard",
+            Tier = PlanTier.Standard,
+            MonthlyPrice = 199m,
+            AnnualPrice = 1990m
+        };
+        var subscription = new Subscription
+        {
+            TenantId = _tenantId,
+            PlanDefinitionId = free.Id,
+            Status = SubscriptionStatus.Active
+        };
         context.Tenants.Add(new Tenant { Id = _tenantId, Name = "Purchase shop", BillingEmail = "owner@example.com" });
         context.PlanDefinitions.AddRange(free, paid);
         context.Subscriptions.Add(subscription);
@@ -646,8 +701,10 @@ public sealed class SubscriptionCommandTests : IDisposable
         context.AddRange(source, target);
         context.Subscriptions.Add(new Subscription
         {
-            PlanDefinitionId = source.Id, Status = SubscriptionStatus.Active,
-            CurrentPeriodStart = DateTime.UtcNow.AddDays(-5), CurrentPeriodEnd = DateTime.UtcNow.AddDays(25),
+            PlanDefinitionId = source.Id,
+            Status = SubscriptionStatus.Active,
+            CurrentPeriodStart = DateTime.UtcNow.AddDays(-5),
+            CurrentPeriodEnd = DateTime.UtcNow.AddDays(25),
         });
         context.Products.AddRange(new Product { Name = "Soap" }, new Product { Name = "Milk" });
         await context.SaveChangesAsync();
@@ -671,14 +728,23 @@ public sealed class SubscriptionCommandTests : IDisposable
     public async Task Cancellation_replaces_pending_downgrade_and_reversal_does_not_restore_it()
     {
         await using var context = _db.CreateContext();
-        var source = new PlanDefinition { Name = "Professional", Tier = PlanTier.Professional,
-            MonthlyPrice = 399m };
-        var target = new PlanDefinition { Name = "Standard", Tier = PlanTier.Standard,
-            MonthlyPrice = 199m };
+        var source = new PlanDefinition
+        {
+            Name = "Professional",
+            Tier = PlanTier.Professional,
+            MonthlyPrice = 399m
+        };
+        var target = new PlanDefinition
+        {
+            Name = "Standard",
+            Tier = PlanTier.Standard,
+            MonthlyPrice = 199m
+        };
         context.PlanDefinitions.AddRange(source, target);
         context.Subscriptions.Add(new Subscription
         {
-            TenantId = _tenantId, PlanDefinitionId = source.Id,
+            TenantId = _tenantId,
+            PlanDefinitionId = source.Id,
             Status = SubscriptionStatus.Active,
             CurrentPeriodStart = DateTime.UtcNow.AddDays(-5),
             CurrentPeriodEnd = DateTime.UtcNow.AddDays(25),

@@ -1,23 +1,59 @@
+using System.Security.Cryptography.X509Certificates;
 using InventoryX.Application.Options;
 using InventoryX.Application.Repository;
 using InventoryX.Application.Services.IServices;
+using InventoryX.Infrastructure.BackgroundJobs;
 using InventoryX.Infrastructure.Data;
 using InventoryX.Infrastructure.Services;
-using InventoryX.Infrastructure.BackgroundJobs;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 
 namespace InventoryX.Infrastructure;
 
 public static class DependencyInjection
 {
-    public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
+    public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration, IHostEnvironment? hostEnvironment = null)
     {
         services.AddTransient<Microsoft.AspNetCore.Identity.UI.Services.IEmailSender, EmailSender>();
         services.AddTransient<IAttachmentEmailSender, EmailSender>();
         services.AddMemoryCache();
         services.AddHttpContextAccessor();
+        var dataProtection = services.AddDataProtection()
+            .SetApplicationName("InventoryX")
+            .PersistKeysToDbContext<AppDbContext>();
+        var encodedCertificate = configuration["DataProtection:KeyEncryptionCertificatePfx"];
+        if (!string.IsNullOrWhiteSpace(encodedCertificate))
+        {
+            var certificate = X509CertificateLoader.LoadPkcs12(
+                Convert.FromBase64String(encodedCertificate),
+                configuration["DataProtection:KeyEncryptionCertificatePassword"],
+                X509KeyStorageFlags.EphemeralKeySet);
+            if (!certificate.HasPrivateKey)
+                throw new InvalidOperationException("The Data Protection key encryption certificate must include its private key.");
+            dataProtection.ProtectKeysWithCertificate(certificate);
+            var decryptCertificates = new List<X509Certificate2> { certificate };
+            foreach (var previousCertificate in configuration.GetSection("DataProtection:KeyDecryptionCertificates").GetChildren())
+            {
+                var previousPfx = previousCertificate["Pfx"];
+                if (string.IsNullOrWhiteSpace(previousPfx))
+                    throw new InvalidOperationException("Each Data Protection key decryption certificate entry must include Pfx.");
+                var previous = X509CertificateLoader.LoadPkcs12(
+                    Convert.FromBase64String(previousPfx), previousCertificate["Password"], X509KeyStorageFlags.EphemeralKeySet);
+                if (!previous.HasPrivateKey)
+                    throw new InvalidOperationException("Each Data Protection key decryption certificate must include its private key.");
+                decryptCertificates.Add(previous);
+            }
+            dataProtection.UnprotectKeysWithAnyCertificate(decryptCertificates.ToArray());
+        }
+        else if (hostEnvironment?.IsProduction() == true)
+        {
+            throw new InvalidOperationException(
+                "Production requires DataProtection:KeyEncryptionCertificatePfx and its password to encrypt the shared key ring at rest.");
+        }
 
         services.AddScoped<ITenantContext, HttpTenantContext>();
         services.AddScoped<TenantSaveChangesInterceptor>();
@@ -31,6 +67,9 @@ public static class DependencyInjection
             options.AddInterceptors(serviceProvider.GetRequiredService<TenantSaveChangesInterceptor>());
         });
         services.AddScoped<IAppDbContext>(sp => sp.GetRequiredService<AppDbContext>());
+        services.AddScoped<IOperationIdentityStore, OperationIdentityStore>();
+        services.AddSingleton<IAfterSaleReviewTokenService, AfterSaleReviewTokenService>();
+        services.AddScoped<IApprovalAuthenticator, ApprovalAuthenticator>();
 
         services.Configure<JwtOptions>(configuration.GetSection(JwtOptions.SectionName));
         services.Configure<PaystackOptions>(configuration.GetSection(PaystackOptions.SectionName));
