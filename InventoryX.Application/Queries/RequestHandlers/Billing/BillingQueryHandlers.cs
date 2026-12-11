@@ -138,10 +138,7 @@ public sealed class GetCurrentBillingSubscriptionQueryHandler(IAppDbContext cont
             SubscriptionAccessPolicy.WriteBlockReason(subscription, now),
             scheduled?.Id, scheduled?.Kind.ToString(), scheduled?.EffectiveAt,
             effectiveStatus is SubscriptionStatus.PastDue or SubscriptionStatus.ReadOnly
-                ? (await context.BillingPeriods.AsNoTracking().Where(p => p.SubscriptionId == subscription.Id &&
-                    p.Status != BillingPeriodStatus.Paid && p.Status != BillingPeriodStatus.Waived)
-                    .OrderByDescending(p => p.StartAt).Select(p => (decimal?)p.TotalAmount).FirstOrDefaultAsync(cancellationToken)
-                    ?? (subscription.BillingCycle == BillingCycle.Annual ? plan.AnnualPrice : plan.MonthlyPrice)) : null,
+                ? Math.Max(0m, (await BillingRecoveryTerms.ReadAsync(context, subscription, plan, now, cancellationToken)).TotalAmount) : null,
             subscription.LastChargeAttemptAt, subscription.FailedChargeAttempts,
             effectiveStatus == SubscriptionStatus.PastDue ? "retrying" : effectiveStatus == SubscriptionStatus.ReadOnly ? "locked" : null);
     }

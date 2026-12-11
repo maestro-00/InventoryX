@@ -48,27 +48,23 @@ public sealed class StartRecoveryCommandHandler(
             throw new ConflictException("There is no outstanding recovery payment. A cancelled subscription requires a new plan quote.");
         var plan = subscription.Plan ?? throw new NotFoundException("Subscription plan not found.");
         var now = DateTime.UtcNow;
-        var anchor = subscription.BillingAnchor == default ? subscription.CurrentPeriodStart : subscription.BillingAnchor;
-        var bounds = BillingPeriodService.Containing(new DateTimeOffset(DateTime.SpecifyKind(anchor, DateTimeKind.Utc)),
-            subscription.BillingCycle, new DateTimeOffset(now));
-        var unpaid = await context.BillingPeriods.SingleOrDefaultAsync(p => p.SubscriptionId == subscription.Id &&
-            p.StartAt == bounds.StartAt.UtcDateTime && p.Cycle == subscription.BillingCycle, cancellationToken);
-        var amount = BillingQuotePolicy.Money(subscription.BillingCycle == BillingCycle.Annual ? plan.AnnualPrice : plan.MonthlyPrice);
+        var terms = await BillingRecoveryTerms.ReadAsync(context, subscription, plan, now, cancellationToken);
+        var period = terms.Period;
         quote ??= new BillingQuote { TenantId = subscription.TenantId, SubscriptionId = subscription.Id };
         quote.TargetPlanDefinitionId = subscription.PlanDefinitionId;
         quote.TargetCycle = subscription.BillingCycle;
         quote.Purpose = PaymentIntentPurpose.Recovery;
         quote.PriceVersion = "recovery:" + request.IdempotencyKey;
-        quote.BaseAmount = unpaid?.BaseAmount ?? amount;
-        quote.TaxAmount = unpaid?.TaxAmount ?? 0;
-        quote.TotalAmount = unpaid?.TotalAmount ?? amount;
-        quote.Currency = unpaid?.Currency ?? "GHS";
-        quote.EffectiveAt = bounds.StartAt.UtcDateTime;
-        quote.NextRenewalAt = bounds.EndAt.UtcDateTime;
-        quote.NextRenewalTotal = amount;
+        quote.BaseAmount = period?.BaseAmount ?? terms.PlanPrice;
+        quote.TaxAmount = period?.TaxAmount ?? 0;
+        quote.TotalAmount = terms.TotalAmount;
+        quote.Currency = period?.Currency ?? "GHS";
+        quote.EffectiveAt = terms.StartAt;
+        quote.NextRenewalAt = terms.EndAt;
+        quote.NextRenewalTotal = terms.PlanPrice;
         quote.ExpiresAt = now.AddMinutes(15);
-        if (quote.TotalAmount <= 0) throw new ConflictException("There is no payable recovery balance. Refresh billing or contact support.");
         if (!MatchesPreview(request, quote)) throw new RecoveryQuoteChangedException();
+        if (quote.TotalAmount <= 0) throw new ConflictException("There is no payable recovery balance. Refresh billing or contact support.");
         if (claim is null)
         {
             claim = new BillingIdempotencyRecord
@@ -92,7 +88,7 @@ public sealed class StartRecoveryCommandHandler(
             var quoteId = JsonSerializer.Deserialize<Guid>(winner.ResponseJson);
             quote = await context.BillingQuotes.SingleAsync(q => q.Id == quoteId, cancellationToken);
         }
-        return await StartAsync(request, quote, anchor, cancellationToken);
+        return await StartAsync(request, quote, terms.Anchor, cancellationToken);
     }
 
     private static bool MatchesPreview(StartRecoveryCommand request, BillingQuote quote) =>

@@ -45,6 +45,44 @@ public sealed class BillingQueryTests : IDisposable
         result.ReadOnlyReason.Should().NotBeNullOrWhiteSpace();
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(249)]
+    public async Task Outstanding_balance_uses_current_recovery_period_not_newest_unpaid_period(int amount)
+    {
+        await using var context = _db.CreateContext();
+        var anchor = DateTime.UtcNow.AddDays(-5);
+        var plan = new PlanDefinition { Name = "Standard", Tier = PlanTier.Standard, MonthlyPrice = 199m };
+        var subscription = new Subscription
+        {
+            TenantId = _tenantId,
+            PlanDefinitionId = plan.Id,
+            Status = SubscriptionStatus.ReadOnly,
+            BillingCycle = BillingCycle.Monthly,
+            BillingAnchor = anchor,
+            CurrentPeriodStart = anchor.AddMonths(-1),
+            CurrentPeriodEnd = anchor
+        };
+        BillingPeriod Period(DateTime start, decimal total) => new()
+        {
+            TenantId = _tenantId,
+            SubscriptionId = subscription.Id,
+            PlanDefinitionId = plan.Id,
+            Cycle = BillingCycle.Monthly,
+            StartAt = start,
+            EndAt = start.AddMonths(1),
+            BaseAmount = total,
+            TotalAmount = total
+        };
+        context.AddRange(plan, subscription, Period(anchor, amount), Period(anchor.AddMonths(1), 199m));
+        await context.SaveChangesAsync();
+
+        var result = await new GetCurrentBillingSubscriptionQueryHandler(context)
+            .Handle(new GetCurrentBillingSubscriptionQuery(), CancellationToken.None);
+
+        result.OutstandingAmount.Should().Be(amount);
+    }
+
     [Fact]
     public async Task Prepaid_future_terms_determine_next_charge_without_changing_current_plan_display()
     {
